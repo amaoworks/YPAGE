@@ -69,8 +69,18 @@ export function getDb(): DatabaseSync {
       if (version === 0) {
         db.exec(migration);
         seed(db);
-        db.exec("PRAGMA user_version = 1");
-      } else if (version !== 1) {
+      }
+      if (version === 0 || version === 1) {
+        db.exec(`
+          CREATE TABLE installation (
+            id INTEGER PRIMARY KEY CHECK (id = 1), site TEXT NOT NULL, issuer TEXT NOT NULL,
+            owner TEXT NOT NULL, clientSecret TEXT NOT NULL, sessionSecret TEXT NOT NULL,
+            ready INTEGER NOT NULL DEFAULT 0
+          ) STRICT;
+          CREATE TABLE directory_registrations (username TEXT PRIMARY KEY, active INTEGER NOT NULL DEFAULT 0) STRICT;
+          PRAGMA user_version = 2;
+        `);
+      } else if (version !== 2) {
         throw new Error("Unsupported YPAGE database version");
       }
     });

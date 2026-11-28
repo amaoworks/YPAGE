@@ -1,12 +1,28 @@
 import type { ReactNode } from "react";
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { cookies } from "next/headers";
 import { getSettings } from "@/lib/db/store";
 import "./globals.css";
 
-const sans = Geist({ subsets: ["latin"], variable: "--font-geist-sans", display: "swap" });
-const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono", display: "swap" });
+const sans = localFont({
+  src: "./fonts/geist.woff2",
+  weight: "100 900",
+  style: "normal",
+  variable: "--font-geist-sans",
+  display: "swap",
+  adjustFontFallback: false,
+  fallback: ["Geist Fallback"],
+});
+const mono = localFont({
+  src: "./fonts/geist-mono.woff2",
+  weight: "100 900",
+  style: "normal",
+  variable: "--font-geist-mono",
+  display: "swap",
+  adjustFontFallback: false,
+  fallback: ["Geist Mono Fallback"],
+});
 
 export const dynamic = "force-dynamic";
 

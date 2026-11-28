@@ -6,7 +6,9 @@
 
 ## 第一步：在 Tinyauth 中注册客户端
 
-编辑 `deploy/tinyauth/config.yaml`，在 `oidc.clients` 下新增一段：
+默认 Compose 在初始化时把 YPAGE 客户端注册到共享卷的 `/app/pass-config/tinyauth.yaml`。新增业务网站时，可先运行 `docker compose cp ypage:/app/pass-config/tinyauth.yaml ./pass-clients.yaml`，保留现有配置并在 `oidc.clients` 下追加客户端。生成文件使用 JSON 语法（兼容 YAML），可整体转换为 YAML 或按 JSON 语法追加。文件含客户端密钥，请私下保存。编辑后运行 `docker compose exec -T ypage sh -c 'umask 077; cat > /app/pass-config/clients.tmp && mv /app/pass-config/clients.tmp /app/pass-config/tinyauth.yaml' < ./pass-clients.yaml`。使用旧版 Compose 时，直接编辑 `deploy/tinyauth/config.yaml`。
+
+以下是追加客户端的 YAML 示例：
 
 ```yaml
 oidc:
@@ -21,7 +23,7 @@ oidc:
 
 将实际回调地址逐条登记在 `trustedRedirectUris` 中。用户已有 YPAGE PASS 登录会话时无需再次输入密码。Tinyauth v5.2 会在该客户端首次申请权限或扩大权限时显示授权确认页，之后会复用已保存的授权。
 
-保存后重启 Tinyauth 容器使其生效。
+注册新网站后重启 Tinyauth 以加载客户端配置。日常在后台新增登录用户会立即生效。
 
 ```bash
 docker compose restart tinyauth
@@ -33,7 +35,7 @@ docker compose restart tinyauth
 
 所有标准 OIDC 库只需配置以下 4 个值即可通过 Discovery 自动发现全部端点：
 
-- **Issuer / Discovery URL**：`https://pass.domain-a.com`（完整文档位于 `https://pass.domain-a.com/.well-known/openid-configuration`）
+- **Issuer / Discovery URL**：从 YPAGE 的 `/oidc` 页面复制。单域名部署下，Issuer 为 YPAGE 的 HTTPS 地址，Discovery 位于同域名的 `/.well-known/openid-configuration`。
 - **Client ID**：`my-app`
 - **Client Secret**：上一步生成的密钥
 - **Scope**：`openid profile email groups`

@@ -17,12 +17,12 @@
 
 | 维度 | 最终决策 | 说明 |
 | :--- | :--- | :--- |
-| **认证中心 (YPAGE PASS)** | **Tinyauth v5.2** (`ghcr.io/tinyauthapp/tinyauth:v5.2.0`) | 原生通过 OIDC Basic OP 认证；使用 `config.yaml` 声明式管理用户与 OIDC Client |
+| **认证中心 (YPAGE PASS)** | **Tinyauth v5.2** (`ghcr.io/tinyauthapp/tinyauth:v5.2.0`) | 原生通过 OIDC Basic OP 认证；通过 LLDAP 管理登录用户，使用配置文件登记 OIDC Client |
 | **跨主域免密机制** | **标准 OIDC + Tinyauth 登录会话** | 跨主域由浏览器跳转至 Tinyauth，复用其登录会话。客户端首次确认授权后可静默回跳 |
 | **无登录功能老项目兜底** | Nginx + `oauth2-proxy`（可选） | 若未来有不想改代码的跨主域小工具，旁挂 `oauth2-proxy` 对接 Tinyauth OIDC 即可 |
 | **YPAGE 形态与技术栈** | **方案 A：Next.js (App Router) + Tailwind CSS + shadcn/ui + SQLite** | 前后端一体化单 Docker 镜像（`output: "standalone"`），无 CORS 烦恼，开发与 UI 迭代效率最高 |
 | **数据存储** | **SQLite**（挂载 `/app/data/ypage.db`） | 零外部数据库依赖，WAL 模式，支持 JSON 一键导入/导出备份 |
-| **部署编排** | `docker-compose.yml`（2 个服务：`tinyauth` + `ypage`） | 仅绑定 `127.0.0.1`，由宿主机 Nginx 统一处理各域名 HTTPS 与反代 |
+| **部署编排** | `docker-compose.yml`（YPAGE、Tinyauth、LLDAP） | 只发布 YPAGE 的本机端口，由宿主机 Nginx 提供 HTTPS，默认站点和认证服务共用一个域名 |
 
 ---
 
@@ -57,7 +57,7 @@
 
 ### 5.3 配套运维与交付物
 - `Dockerfile`（Next.js standalone 多阶段最小镜像 + `HEALTHCHECK`）
-- `docker-compose.yml`（`tinyauth` + `ypage` 双服务编排）
+- `docker-compose.yml`（YPAGE、Tinyauth、LLDAP）
 - `deploy/tinyauth/config.example.yaml`（YPAGE PASS 品牌定制 + OIDC Client 模板）
 - `deploy/nginx/pass.example.conf` & `deploy/nginx/ypage.example.conf`（跨主域名 HTTPS 反代模板）
 - `docs/oidc-integration-guide.md`（自开发项目接入 YPAGE PASS 速查指南）

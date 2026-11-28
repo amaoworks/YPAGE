@@ -6,32 +6,39 @@
 
 - **全站强登录保护**：未登录访问页面会启动 YPAGE PASS 登录，受保护的 API 返回 `401`。
 - **跨主域名免密 SSO**：基于 OIDC Authorization Code + PKCE。YPAGE 和业务项目可部署在不同主域名下并复用 YPAGE PASS 登录会话。首次接入各客户端时需要确认授权。
-- **单镜像一体化部署**：Next.js (App Router Standalone) + SQLite，与 Tinyauth 通过 `docker-compose.yml` 一键编排。
+- **单镜像一体化部署**：Next.js (App Router Standalone) + SQLite，与 Tinyauth、LLDAP 通过 `docker-compose.yml` 一键编排。
 - **内置管理与运维工具**：分组/项目 CRUD 与拖拽排序、服务在线状态探测、Favicon 自动解析、JSON 导入/导出备份、YPAGE PASS OIDC 接入速查。
 
-登录后访问 `/` 进入 Swiss Mono 目录，`/admin` 管理分组、项目、站点设置和 JSON 备份，`/oidc` 提供 YPAGE PASS 接入参数。
+登录后访问 `/` 进入 Swiss Mono 目录，`/admin` 管理分组、项目、站点设置和 JSON 备份。初始化管理员还可在后台添加登录用户。`/oidc` 提供 YPAGE PASS 接入参数。
 
 ## 快速部署
 
-1. **准备环境变量与 Tinyauth 配置**
-   ```bash
-   cp .env.example .env
-   cp deploy/tinyauth/config.example.yaml deploy/tinyauth/config.yaml
-   ```
+使用 Docker Compose 2.23.1 或更新版本，在项目目录运行：
 
-2. **生成 Tinyauth 登录账号密码哈希**
-   ```bash
-   docker run --rm -it ghcr.io/tinyauthapp/tinyauth:v5.2.0 user create --interactive
-   ```
-   交互时选择普通输出，将 `用户名:哈希` 填入 `config.yaml` 的 `auth.users`。同步填写 `.env` 和 `config.yaml` 的 HTTPS 域名及 OIDC 客户端密钥。用 `openssl rand -hex 32` 生成两份独立的值，分别用作 OIDC 客户端密钥和 `SESSION_SECRET`。
+```bash
+docker compose up -d
+```
 
-3. **配置宿主机 Nginx HTTPS 反代**
-   参考 `deploy/nginx/pass.example.conf` 与 `deploy/nginx/ypage.example.conf` 配置域名、证书和 HTTPS 反代。YPAGE 容器需要能通过 HTTPS 访问公开的 `OIDC_ISSUER`，以获取 Discovery 文档和签名公钥，并完成 Token 交换。
+首次启动会构建 YPAGE、启动 LLDAP，并让 Tinyauth 等待网页初始化。Compose 只绑定 `127.0.0.1:3000`。YPAGE 在同一个域名下转发 Tinyauth 的登录和 OIDC 请求，Tinyauth 与 LLDAP 通过 Compose 内网通信。
 
-4. **启动服务**
-   ```bash
-   docker compose up -d --build --wait
-   ```
+1. 在现有反向代理中，用一个 HTTPS 域名转发到 `http://127.0.0.1:3000`。这个域名同时作为 YPAGE 站点地址和 OIDC Issuer。[Nginx 模板](deploy/nginx/ypage.example.conf)
+2. 在服务器本机打开 **http://localhost:3000**，填写站点的 HTTPS 地址和第一个管理员账号，点击「完成初始化」。远程服务器可用 `ssh -L 3000:127.0.0.1:3000 user@server` 从自己的电脑访问初始化页。也可在首次启动前设置私密的 `YPAGE_SETUP_TOKEN`，直接从 YPAGE 的 HTTPS 域名初始化。
+3. 初始化会生成 OIDC 客户端密钥和会话密钥。PASS 就绪后，页面会跳转到 YPAGE 的 HTTPS 地址，使用刚创建的账号登录并确认授权。初始化入口会在成功后关闭。
+4. 管理员访问 **/admin → 添加登录用户** 创建账号。新用户可立即登录，同一账号也可用于已接入 PASS 的应用。登录用户沿用原有的导航内容管理权限。
+
+**端口和持久化**。可用 Compose 的 `.env` 设置 `YPAGE_PORT`，并将反代指向该端口。普通重启和 `docker compose down` 后再次 `up -d` 均保留账号、域名配置和密钥。迁移时一起备份所有命名卷，后台 JSON 导出仅包含导航数据。`docker compose down -v` 会删除数据卷。
+
+**更换公开域名**。先让反代把新域名指到现有本机端口，再传一次新 HTTPS 地址：
+
+```bash
+YPAGE_PUBLIC_URL=https://new.example.com docker compose up -d
+```
+
+若正在从旧版升级，首次执行时加上 `--build`。YPAGE 会把新域名保存为站点地址和 OIDC Issuer，并更新自身的 OIDC 回调。账号、导航数据、密钥以及已登记的其他客户端会保留。之后可直接运行 `docker compose up -d`。用户需要重新登录，已接入 SSO 的其他应用需要更新 Issuer。
+
+**升级已有的双域名实例**。保留初始化时保存的站点和认证域名，将两个域名都转发到 YPAGE 的本机端口（默认 `3000`）。YPAGE 按域名把认证请求转发给 Tinyauth。使用旧版本机 HTTPS 容器的实例，启动时可加 `--remove-orphans` 清理旧容器。[独立认证域名配置示例](deploy/nginx/pass.example.conf)
+
+**已有安装**：旧版静态账号配置仍可用 `docker compose -f docker-compose.legacy.yml up -d` 运行，请保留原 Compose 项目名、环境变量、配置文件与数据卷。静态账号的 bcrypt 哈希不会自动迁入 LLDAP。要试用新的账号管理，请使用不同的 Compose 项目名、端口和全新卷，再通过 JSON 导入导航数据。
 
 ## 本地开发
 

@@ -1,5 +1,24 @@
 @import "tailwindcss";
 
+/* Keep the original fallback metrics while the Geist files load. */
+@font-face {
+  font-family: "Geist Fallback";
+  src: local("Arial");
+  ascent-override: 95.94%;
+  descent-override: 28.16%;
+  line-gap-override: 0%;
+  size-adjust: 104.76%;
+}
+
+@font-face {
+  font-family: "Geist Mono Fallback";
+  src: local("Arial");
+  ascent-override: 74.67%;
+  descent-override: 21.92%;
+  line-gap-override: 0%;
+  size-adjust: 134.59%;
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-bg-sub: var(--bg-sub);
@@ -864,3 +883,8 @@ dialog.confirm {
 .mono { font-family: var(--font-mono), ui-monospace, monospace; font-size: 11px; color: var(--ink-muted); }
 
 .drag-handle { background: none; border: none; padding: 0; }
+
+.setup-page { max-width: 500px; margin: 9vh auto; padding: 0 16px; }
+.account-panel { border-bottom: 1px solid var(--line); }
+.account-form { display: grid; gap: 12px; max-width: 440px; margin-top: 16px; }
+.account-form .inv-btn { justify-self: start; }

@@ -1,3 +1,5 @@
+import { installation, managed } from "./installation";
+
 export const devAuthBypass =
   process.env.NODE_ENV !== "production" && process.env.DEV_AUTH_BYPASS === "true";
 
@@ -26,14 +28,16 @@ function serviceOrigin(name: string): string {
 }
 
 export function appOrigin(): string {
-  return serviceOrigin("YPAGE_URL");
+  return installation()?.site ?? serviceOrigin("YPAGE_URL");
 }
 
 export function oidcIssuer(): string {
-  return serviceOrigin("OIDC_ISSUER");
+  return installation()?.issuer ?? serviceOrigin("OIDC_ISSUER");
 }
 
 export function oidcCredentials() {
+  const setup = installation();
+  if (setup) return { clientId: "ypage", clientSecret: setup.clientSecret };
   return {
     clientId: required("OIDC_CLIENT_ID"),
     clientSecret: required("OIDC_CLIENT_SECRET"),
@@ -41,13 +45,13 @@ export function oidcCredentials() {
 }
 
 export function sessionKey(): Uint8Array {
-  const key = new TextEncoder().encode(required("SESSION_SECRET"));
+  const key = new TextEncoder().encode(installation()?.sessionSecret ?? required("SESSION_SECRET"));
   if (key.byteLength < 32) throw new Error("SESSION_SECRET must be at least 32 bytes");
   return key;
 }
 
 export function publicOidc(brandName: string) {
-  const issuer = process.env.OIDC_ISSUER?.trim() || !devAuthBypass ? oidcIssuer() : null;
+  const issuer = managed || process.env.OIDC_ISSUER?.trim() || !devAuthBypass ? oidcIssuer() : null;
   return {
     brandName,
     issuer,

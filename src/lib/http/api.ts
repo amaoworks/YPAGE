@@ -61,10 +61,11 @@ export function assertSameOrigin(request: Request): void {
 
 export function api<Args extends unknown[]>(
   handler: (request: Request, ...args: Args) => Response | Promise<Response>,
+  options?: { setup: true },
 ) {
   return async (request: Request, ...args: Args): Promise<Response> => {
     try {
-      if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) assertSameOrigin(request);
+      if (!options?.setup && !["GET", "HEAD", "OPTIONS"].includes(request.method)) assertSameOrigin(request);
       return await handler(request, ...args);
     } catch (error) {
       if (error instanceof ApiError) {

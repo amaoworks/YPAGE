@@ -2,28 +2,30 @@
 
 ## 1. 整体架构
 
-YPAGE 采用 **前后端一体化单镜像（Next.js App Router Standalone + SQLite）** 架构，与 **Tinyauth v5（YPAGE PASS）** 通过 `docker-compose.yml` 编排在一起，由宿主机 Nginx 负责 HTTPS 终止与跨主域名反向代理。
+YPAGE 采用 **前后端一体化单镜像（Next.js App Router Standalone + SQLite）** 架构，与 **Tinyauth v5（YPAGE PASS）** 通过 `docker-compose.yml` 编排在一起。默认一个 HTTPS 域名，由 Nginx 转发到 YPAGE 的本机端口。YPAGE 把该域名的认证页面和协议端点转发给 Compose 内网的 Tinyauth。已配置单独认证域名的实例也可把两个域名转发到同一端口。LLDAP 持久化登录账号。
 
 ```text
 Browser
   │
-  ├── HTTPS ──► Nginx (pass.domain-a.com) ──► Tinyauth v5 (127.0.0.1:3001)  [OIDC Provider / YPAGE PASS]
-  ├── HTTPS ──► Nginx (home.domain-b.com) ──► YPAGE Next.js (127.0.0.1:3000) [个人主页 + 管理后台 + SQLite]
+  ├── HTTPS ──► Nginx (home.domain-b.com) ──► YPAGE Next.js (127.0.0.1:3000)
+  │                                           └── 认证请求 ──► Tinyauth v5 ──► LLDAP
   └── HTTPS ──► Nginx (app.domain-c.com)  ──► 自开发项目 (接入标准 OIDC)
 ```
 
 ### 跨主域名免密登录流转
 
 1. 用户访问 `https://home.domain-b.com`，`src/proxy.ts` 检测到无有效 `ypage_session` Cookie，302 跳转至 `/api/auth/login?next=/`。
-2. `/api/auth/login` 通过 `openid-client` 发起标准 **OIDC Authorization Code + PKCE (`S256`) + `state` + `nonce`** 流程，跳转至 `https://pass.domain-a.com`（YPAGE PASS）。
-3. 用户在 YPAGE PASS 完成登录，浏览器获得 `pass.domain-a.com` 会话 Cookie。首次授权 YPAGE 后回跳 `/api/auth/callback`。
+2. `/api/auth/login` 通过 `openid-client` 发起标准 **OIDC Authorization Code + PKCE (`S256`) + `state` + `nonce`** 流程，默认跳转到同域名的 `/authorize`。
+3. 用户在 YPAGE PASS 完成登录，浏览器获得 Issuer 域名的会话 Cookie。首次授权 YPAGE 后回跳 `/api/auth/callback`。
 4. YPAGE 服务端换取 Token、校验 ID Token 并签发 `HttpOnly + Secure + SameSite=Lax` 的 `ypage_session` JWT Cookie，重定向回主页。
-5. 用户点击主页卡片跳转到其他主域名项目 `https://app.domain-c.com`：该项目触发 OIDC 登录跳转至 `pass.domain-a.com` 时，浏览器自动携带 YPAGE PASS 会话 Cookie。该项目首次接入时需确认授权，之后可静默回跳。
+5. 用户点击主页卡片跳转到其他主域名项目 `https://app.domain-c.com`。该项目发起 OIDC 登录时，浏览器会在跳转至 Issuer 时携带 YPAGE PASS 会话 Cookie。该项目首次接入时需确认授权，之后可静默回跳。
 
 ## 2. 全站强鉴权策略
 
 - **页面路径**：`/`、`/admin` 等全部受 `src/proxy.ts` 与服务端 `getCurrentSession()` 双重保护，未登录一律 302 跳转至 OIDC 登录，不暴露任何卡片信息。
-- **API 路径**：除 `/api/health`、登录、回调和登出外，所有 `/api/*` 均通过中间件与路由层 `requireApiAuth()` 双重拦截，未登录返回 `401 Unauthorized`。
+- **初始化**：首次部署通过 `/setup` 和 `POST /api/setup` 创建唯一管理员。`GET /api/setup/status` 返回认证服务就绪状态。初始化成功后不能重复提交。
+- **账号管理**：`POST /api/directory/users` 仅接受初始化管理员的会话。普通用户延续现有导航编辑权限。
+- **API 路径**：除初始化、就绪状态、`/api/health`、登录、回调和登出外，所有 `/api/*` 均通过中间件与路由层 `requireApiAuth()` 双重拦截，未登录返回 `401 Unauthorized`。
 - **本地开发便捷模式**：仅当 `NODE_ENV !== "production"` 且 `DEV_AUTH_BYPASS=true` 时允许跳过 OIDC 调试界面；生产环境会忽略该开关。
 
 ## 3. SQLite 数据模型 (`src/lib/db/index.ts`)

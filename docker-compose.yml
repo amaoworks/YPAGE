@@ -1,35 +1,75 @@
 services:
-  tinyauth:
-    image: ghcr.io/tinyauthapp/tinyauth:v5.2.0
-    restart: unless-stopped
-    environment:
-      TINYAUTH_CONFIGFILE: /tinyauth/config.yaml
-    ports:
-      - "127.0.0.1:3001:3000"
-    volumes:
-      - type: bind
-        source: ./deploy/tinyauth/config.yaml
-        target: /tinyauth/config.yaml
-        read_only: true
-        bind:
-          create_host_path: false
-      - tinyauth-data:/data
-
   ypage:
     build: .
     restart: unless-stopped
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${YPAGE_PORT:-3000}:3000"
     environment:
-      YPAGE_URL: ${YPAGE_URL:?Set YPAGE_URL in .env}
-      OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC_ISSUER in .env}
-      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID in .env}
-      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set OIDC_CLIENT_SECRET in .env}
-      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET in .env}
+      YPAGE_MANAGED: "true"
+      YPAGE_PUBLIC_URL: ${YPAGE_PUBLIC_URL:-}
+      YPAGE_SETUP_TOKEN: ${YPAGE_SETUP_TOKEN:-}
       PROBE_ALLOWED_PRIVATE_HOSTS: ${PROBE_ALLOWED_PRIVATE_HOSTS:-}
     volumes:
       - ypage-data:/app/data
+      - pass-config:/app/pass-config
+      - directory-secret:/run/directory:ro
+
+  lldap:
+    image: lldap/lldap:v0.6.2
+    restart: unless-stopped
+    environment:
+      UID: "1000"
+      GID: "1000"
+      LLDAP_LDAP_USER_DN: ypage-service
+      LLDAP_LDAP_BASE_DN: dc=ypage,dc=internal
+      LLDAP_LDAP_USER_PASS_FILE: /run/directory/password
+      LLDAP_JWT_SECRET_FILE: /data/jwt-secret
+      LLDAP_KEY_SEED_FILE: /data/key-seed
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        for path in /run/directory/password /data/jwt-secret /data/key-seed; do
+          if [ ! -s "$$path" ]; then
+            head -c 36 /dev/urandom | base64 | tr -d '\n' > "$$path.tmp"
+            chown 1000:1000 "$$path.tmp"
+            mv "$$path.tmp" "$$path"
+          fi
+        done
+        exec tini -- /docker-entrypoint.sh run --config-file /data/lldap_config.toml
+    healthcheck:
+      interval: 15s
+      start_period: 10s
+      start_interval: 2s
+    volumes:
+      - directory-secret:/run/directory
+      - lldap-data:/data
+
+  tinyauth:
+    image: ghcr.io/tinyauthapp/tinyauth:v5.2.0
+    restart: unless-stopped
+    depends_on:
+      lldap:
+        condition: service_healthy
+      ypage:
+        condition: service_healthy
+    environment:
+      TINYAUTH_CONFIGFILE: /config/tinyauth.yaml
+      # A URL change recreates both services so Tinyauth loads the updated file.
+      YPAGE_PUBLIC_URL: ${YPAGE_PUBLIC_URL:-}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        until [ -s /config/tinyauth.yaml ]; do sleep 1; done
+        exec tinyauth
+    volumes:
+      - pass-config:/config:ro
+      - directory-secret:/run/directory:ro
+      - tinyauth-data:/data
 
 volumes:
-  tinyauth-data:
   ypage-data:
+  pass-config:
+  directory-secret:
+  lldap-data:
+  tinyauth-data:
