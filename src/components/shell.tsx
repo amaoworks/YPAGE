@@ -53,12 +53,18 @@ export function Shell({ initial, children }: { initial: PortalData; children: Re
   const [toasts, setToasts] = useState<{ id: number; message: string }[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [shortcut, setShortcut] = useState("Ctrl K");
   const toastId = useRef(0);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setData(initial);
   }, [initial]);
+
+  useEffect(() => {
+    const apple = /\b(Mac|iPhone|iPad|iPod)\b/i.test(navigator.platform) || /\bMac OS X\b/.test(navigator.userAgent);
+    if (apple) setShortcut("⌘K");
+  }, []);
 
   const notify = useCallback((message: string) => {
     const id = toastId.current + 1;
@@ -183,20 +189,21 @@ export function Shell({ initial, children }: { initial: PortalData; children: Re
     [data, refresh, statuses, statusPhase, refreshStatus, notify],
   );
 
-  const brandSubtitle = data.oidc.brandName.trim() === "YPAGE PASS" ? "/ PASS-OIDC" : `/ ${data.oidc.brandName.toUpperCase()}`;
+  const mark = (data.settings.siteTitle.trim()[0] || "Y").toUpperCase();
 
   return (
     <PortalContext.Provider value={value}>
       <div className="shell">
-        <header className="header">
-          <Link href="/" className="wordmark">
-            <strong>{data.settings.siteTitle}</strong>
-            <span>{brandSubtitle}</span>
+        <header className="nav">
+          <Link href="/" className="brand">
+            <span className="logo-sq" aria-hidden="true">{mark}</span>
+            <span className="brand-name">{data.settings.siteTitle}</span>
           </Link>
-          <div className="h-controls">
-            <button type="button" className="cmd-btn" aria-keyshortcuts="Control+K Meta+K /" onClick={() => setSearchOpen(true)}>
-              SEARCH <span>⌘K</span>
-            </button>
+          <button type="button" className="search-pill" aria-keyshortcuts="Control+K Meta+K /" onClick={() => setSearchOpen(true)}>
+            <span>搜索应用、服务…</span>
+            <kbd>{shortcut}</kbd>
+          </button>
+          <div className="nav-right">
             {nav.map((item) => (
               <Link
                 key={item.href}
@@ -275,7 +282,7 @@ function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onC
         aria-controls="search-list"
         aria-autocomplete="list"
         aria-activedescendant={hits[index] ? `hit-${hits[index].appId}` : undefined}
-        placeholder="> filter service or domain..."
+        placeholder="搜索项目、描述或域名…"
         value={query}
         onChange={(event) => {
           setQuery(event.target.value);
@@ -296,7 +303,7 @@ function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onC
       />
       <div className="command-list" id="search-list" role="listbox">
         {hits.length === 0 ? (
-          <div className="command-empty">{totalApps === 0 ? "NO APPS REGISTERED" : "NO MATCHES"}</div>
+          <div className="command-empty">{totalApps === 0 ? "还没有项目" : "没有匹配"}</div>
         ) : null}
         {hits.map((hit, hitIndex) => (
           <button
@@ -315,14 +322,14 @@ function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onC
               <span className="command-group">{hit.groupName}</span>
             </span>
             <span className="command-meta">
-              {hit.ssoEnabled ? <span className="tag-mono">OIDC</span> : null}
+              {hit.ssoEnabled ? <span className="badge-pass">SSO</span> : null}
               <span className="command-host">{hit.host}</span>
             </span>
           </button>
         ))}
       </div>
       <div className="command-foot">
-        <span>↑↓ SELECT · ↵ OPEN · ESC CLOSE</span>
+        <span>↑↓ 选择 · 回车打开 · Esc 关闭</span>
         <span>{hits.length}/{totalApps}</span>
       </div>
     </Modal>

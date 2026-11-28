@@ -3,13 +3,11 @@
 import Link from "next/link";
 import { useState, type KeyboardEvent } from "react";
 import type { App } from "@/lib/db/schema";
-import type { Probe } from "@/lib/portal-types";
+import type { Probe, StatusPhase } from "@/lib/portal-types";
 import {
   appHost,
   displayName,
-  formatCount,
   formatGroupIcon,
-  healthSummary,
   probeLabel,
   probeTitle,
   probeTone,
@@ -17,6 +15,14 @@ import {
 } from "@/lib/view";
 import { AppIcon } from "@/components/app-icon";
 import { usePortal } from "@/components/shell";
+
+const accents = ["c-indigo", "c-sky", "c-slate", "c-emerald", "c-rose", "c-amber"];
+
+function accentClass(key: string): string {
+  let hash = 0;
+  for (let index = 0; index < key.length; index += 1) hash = (hash * 31 + key.charCodeAt(index)) >>> 0;
+  return accents[hash % accents.length];
+}
 
 export function HomeView() {
   const { data, statuses, statusPhase, refreshStatus } = usePortal();
@@ -28,7 +34,8 @@ export function HomeView() {
   const probed = data.groups.flatMap((group) => group.apps).filter((app) => app.healthCheckEnabled);
   const known = probed.filter((app) => statuses.has(app.id));
   const healthy = known.filter((app) => statuses.get(app.id)?.status === "online");
-  const summary = healthSummary(probed.length, healthy.length, data.settings.showHealthStatus, statusPhase, known.length);
+  const ssoCount = data.groups.reduce((sum, group) => sum + group.apps.filter((app) => app.ssoEnabled).length, 0);
+  const summary = statusLine(data.settings.showHealthStatus, probed.length, healthy.length, statusPhase, known.length);
   const tone = summaryTone(data.settings.showHealthStatus, probed, statuses, statusPhase);
   const tabIds = ["all", ...data.groups.map((group) => group.id)];
 
@@ -46,73 +53,75 @@ export function HomeView() {
     event.preventDefault();
     const current = tabIds.indexOf(activeGroup);
     const delta = event.key === "ArrowRight" ? 1 : -1;
-    const nextId = tabIds[(current + delta + tabIds.length) % tabIds.length];
-    setGroupId(nextId);
+    const nextIndex = (current + delta + tabIds.length) % tabIds.length;
+    setGroupId(tabIds[nextIndex]);
+    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]?.focus();
   }
 
   return (
-    <>
-      <div className="metabar">
-        <div className="seg-tabs" role="tablist" aria-label="分组" onKeyDown={handleTabKey}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeGroup === "all"}
-            className={activeGroup === "all" ? "seg-tab active" : "seg-tab"}
-            onClick={() => setGroupId("all")}
-          >
-            ALL [{formatCount(totalApps)}]
-          </button>
-          {data.groups.map((group) => (
-            <button
-              key={group.id}
-              type="button"
-              role="tab"
-              aria-selected={activeGroup === group.id}
-              className={activeGroup === group.id ? "seg-tab active" : "seg-tab"}
-              onClick={() => setGroupId(group.id)}
-            >
-              {group.name} [{formatCount(group.apps.length)}]
-            </button>
-          ))}
+    <div className="page">
+      <div className="hero">
+        <div>
+          <h1 className="hero-title">欢迎回来，{displayName(data.user)}</h1>
+          <p className="hero-sub">{data.settings.siteSubtitle || `已通过 ${data.oidc.brandName} 登录`}</p>
         </div>
-        <div className="meta-health">
-          <span className={`dot ${tone}`} />
-          <span aria-live="polite">{summary} · <span className="user-tag">{displayName(data.user)}</span></span>
+        <div className="stat-chips">
+          <span className="chip"><span className={`dot ${tone}`} />{summary}</span>
+          {ssoCount > 0 ? <span className="chip"><span className="dot sso" />{ssoCount} 个已接入 SSO</span> : null}
           {data.settings.showHealthStatus ? (
-            <button type="button" className="text-btn" onClick={() => void forceRefresh()} disabled={refreshing}>
-              {refreshing ? "…" : "REFRESH"}
+            <button type="button" className="chip" onClick={() => void forceRefresh()} disabled={refreshing}>
+              {refreshing ? "正在刷新" : "刷新状态"}
             </button>
           ) : null}
         </div>
       </div>
+      <div className="seg-tabs" role="tablist" aria-label="分组" onKeyDown={handleTabKey}>
+        <button
+          type="button"
+          role="tab"
+          id="tab-all"
+          aria-selected={activeGroup === "all"}
+          tabIndex={activeGroup === "all" ? 0 : -1}
+          className={activeGroup === "all" ? "seg-tab active" : "seg-tab"}
+          onClick={() => setGroupId("all")}
+        >
+          全部 {totalApps}
+        </button>
+        {data.groups.map((group) => (
+          <button
+            key={group.id}
+            type="button"
+            role="tab"
+            id={`tab-${group.id}`}
+            aria-selected={activeGroup === group.id}
+            tabIndex={activeGroup === group.id ? 0 : -1}
+            className={activeGroup === group.id ? "seg-tab active" : "seg-tab"}
+            onClick={() => setGroupId(group.id)}
+          >
+            {group.name} {group.apps.length}
+          </button>
+        ))}
+      </div>
       <main className="catalog-main">
         {data.groups.length === 0 ? (
-          <section className="group-section">
-            <div className="swiss-grid">
-              <div className="swiss-cell span">
-                <p className="cell-desc">还没有分组。<Link href="/admin">去管理界面添加</Link></p>
-              </div>
-            </div>
-          </section>
+          <div className="bento-grid">
+            <div className="bento-card bento-empty">还没有分组。<Link href="/admin">去管理界面添加</Link></div>
+          </div>
         ) : null}
         {visible.map((group) => {
-          const index = data.groups.findIndex((item) => item.id === group.id);
           const groupIcon = formatGroupIcon(group.icon);
           return (
-            <section key={group.id} className="group-section" aria-label={group.name}>
-              <div className="section-bar">
-                <span className="section-label">
-                  <span>{formatCount(index + 1)} / {group.name}{groupIcon ? ` ${groupIcon}` : ""}</span>
-                  {group.description ? <span className="section-desc">{group.description}</span> : null}
-                </span>
-                <span className="section-count">{group.apps.length} NODES</span>
+            <section key={group.id} className="group-section" aria-labelledby={`group-${group.id}`}>
+              <div className="group-head">
+                <div>
+                  <h2 className="group-title" id={`group-${group.id}`}>{groupIcon ? `${groupIcon} ` : ""}{group.name}</h2>
+                  {group.description ? <p className="group-desc">{group.description}</p> : null}
+                </div>
+                <span className="group-count">{group.apps.length} 个项目</span>
               </div>
-              <div className="swiss-grid">
+              <div className="bento-grid">
                 {group.apps.length === 0 ? (
-                  <div className="swiss-cell span">
-                    <p className="cell-desc">此分组还没有项目。<Link href="/admin">去管理界面添加</Link></p>
-                  </div>
+                  <div className="bento-card bento-empty">此分组还没有项目。<Link href="/admin">去管理界面添加</Link></div>
                 ) : null}
                 {group.apps.map((app) => (
                   <AppCell key={app.id} app={app} showProbe={data.settings.showHealthStatus && app.healthCheckEnabled} probe={statuses.get(app.id)} />
@@ -123,11 +132,19 @@ export function HomeView() {
         })}
       </main>
       <footer className="foot-strip">
-        <span>{data.settings.siteSubtitle || `AUTH: ${data.oidc.brandName}`}</span>
-        <span>{data.oidc.brandName} · CROSS-DOMAIN SSO</span>
+        <span>{data.settings.siteSubtitle || data.oidc.brandName}</span>
+        <span>{data.oidc.brandName} · 跨域名单点登录</span>
       </footer>
-    </>
+    </div>
   );
+}
+
+function statusLine(enabled: boolean, probed: number, healthy: number, phase: StatusPhase, known: number): string {
+  if (!enabled) return "未开启探测";
+  if (probed === 0) return "没有探测项";
+  if (phase === "error" && known === 0) return "探测失败";
+  if (phase === "loading" && known === 0) return "正在检查";
+  return `${healthy} / ${probed} 在线`;
 }
 
 function summaryTone(
@@ -146,28 +163,33 @@ function summaryTone(
 }
 
 function AppCell({ app, showProbe, probe }: { app: App; showProbe: boolean; probe: Probe | undefined }) {
+  const pictorial = app.iconType === "favicon" || app.iconType === "image";
+  const tone = probeTone(probe);
+  const label = !probe ? "···" : probe.status === "offline" ? "离线" : probeLabel(probe);
   return (
-    <a className="swiss-cell" href={app.url} target={app.openInNewTab ? "_blank" : undefined} rel={app.openInNewTab ? "noopener noreferrer" : undefined}>
+    <a className="bento-card" href={app.url} target={app.openInNewTab ? "_blank" : undefined} rel={app.openInNewTab ? "noopener noreferrer" : undefined}>
       <div>
-        <div className="cell-top">
-          <div className="cell-title">
-            <AppIcon app={app} />
-            <span>{app.name}</span>
-          </div>
-          <span className="arrow" aria-hidden="true">{app.openInNewTab ? "↗" : "→"}</span>
+        <div className="bento-top">
+          <span className={pictorial ? "squircle squircle-plain" : `squircle ${accentClass(app.id)}`}>
+            <AppIcon app={app} size={pictorial ? 22 : 20} />
+          </span>
+          {showProbe ? (
+            <span className="bento-status" title={probeTitle(probe)}>
+              <span className={`dot ${tone}`} />
+              {label}
+            </span>
+          ) : (
+            <span className="arrow" aria-hidden="true">{app.openInNewTab ? "↗" : "→"}</span>
+          )}
         </div>
-        {app.description ? <p className="cell-desc">{app.description}</p> : null}
+        <div className="bento-name">{app.name}</div>
+        {app.description ? <p className="bento-desc">{app.description}</p> : null}
       </div>
-      <div className="cell-foot">
+      <div className="bento-foot">
         <span className="host">{appHost(app.url)}</span>
         <span className="badges">
-          {app.ssoEnabled ? <span className="tag-mono">OIDC</span> : null}
-          {showProbe ? (
-            <span className="tag-mono" title={probeTitle(probe)}>
-              <span className={`dot ${probeTone(probe)}`} />
-              {probeLabel(probe)}
-            </span>
-          ) : null}
+          {app.ssoEnabled ? <span className="badge-pass">SSO</span> : null}
+          {showProbe ? <span className="arrow" aria-hidden="true">{app.openInNewTab ? "↗" : "→"}</span> : null}
         </span>
       </div>
     </a>

@@ -73,11 +73,11 @@ export function GroupEditor({
           <div className="actions">
             {group ? (
               <button type="button" className="text-btn danger-btn" onClick={() => onDelete(group)}>
-                DELETE
+                删除
               </button>
             ) : null}
             <button type="button" className="text-btn" onClick={onClose}>取消</button>
-            <button type="submit" className="inv-btn" disabled={saving}>{saving ? "SAVING" : "SAVE"}</button>
+            <button type="submit" className="inv-btn" disabled={saving}>{saving ? "保存中" : "保存"}</button>
           </div>
         </form>
       </div>
@@ -273,9 +273,9 @@ export function AppEditor({
           </Field>
           {error ? <p className="form-error">{error}</p> : null}
           <div className="actions">
-            {app ? <button type="button" className="text-btn danger-btn" onClick={() => onDelete(app)}>DELETE</button> : null}
+            {app ? <button type="button" className="text-btn danger-btn" onClick={() => onDelete(app)}>删除</button> : null}
             <button type="button" className="text-btn" onClick={onClose}>取消</button>
-            <button type="submit" className="inv-btn" disabled={saving}>{saving ? "SAVING" : "SAVE"}</button>
+            <button type="submit" className="inv-btn" disabled={saving}>{saving ? "保存中" : "保存"}</button>
           </div>
         </form>
       </div>

@@ -31,11 +31,11 @@ export function OidcView() {
     <section className="panel">
       <div className="panel-head">
         <div>
-          <h1>{data.oidc.brandName.toUpperCase()} · OIDC ENDPOINTS</h1>
-          <p className="kicker">DISCOVERY TEMPLATE FOR SELF-HOSTED APPS</p>
+          <h1>{data.oidc.brandName} 接入参数</h1>
+          <p className="kicker">标准 OpenID Connect，自建项目可直接复制</p>
         </div>
         <button type="button" className="inv-btn" onClick={() => void copy("env", template)}>
-          {copied === "env" ? "COPIED ✓" : "COPY ENV"}
+          {copied === "env" ? "已复制" : "复制环境变量"}
         </button>
       </div>
       <dl className="endpoint-list">
@@ -44,25 +44,25 @@ export function OidcView() {
             <dt>{label}</dt>
             <dd>{value}</dd>
             <button type="button" className="text-btn" onClick={() => void copy(label, value)} disabled={value === "未配置"}>
-              {copied === label ? "COPIED ✓" : "COPY"}
+              {copied === label ? "已复制" : "复制"}
             </button>
           </div>
         ))}
       </dl>
       <div className="code-block">
         <div className="code-head">
-          <span>.ENV TEMPLATE</span>
+          <span>环境变量模板</span>
           <button type="button" className="text-btn" onClick={() => void copy("env-block", template)}>
-            {copied === "env-block" ? "COPIED ✓" : "COPY"}
+            {copied === "env-block" ? "已复制" : "复制"}
           </button>
         </div>
         <pre className="code-mono">{template}</pre>
       </div>
       <div className="code-block">
         <div className="code-head">
-          <span>TINYAUTH CONFIG.YAML CLIENT</span>
+          <span>Tinyauth 客户端配置</span>
           <button type="button" className="text-btn" onClick={() => void copy("yaml", clientYaml)}>
-            {copied === "yaml" ? "COPIED ✓" : "COPY YAML"}
+            {copied === "yaml" ? "已复制" : "复制 YAML"}
           </button>
         </div>
         <pre className="code-mono">{clientYaml}</pre>

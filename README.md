@@ -9,7 +9,7 @@
 - **单镜像一体化部署**：Next.js (App Router Standalone) + SQLite，与 Tinyauth、LLDAP 通过 `docker-compose.yml` 一键编排。
 - **内置管理与运维工具**：分组/项目 CRUD 与拖拽排序、服务在线状态探测、Favicon 自动解析、JSON 导入/导出备份、YPAGE PASS OIDC 接入速查。
 
-登录后访问 `/` 进入 Swiss Mono 目录，`/admin` 管理分组、项目、站点设置和 JSON 备份。初始化管理员还可在后台添加登录用户。`/oidc` 提供 YPAGE PASS 接入参数。
+登录后访问 `/` 进入自适应的玻璃卡片目录，`/admin` 管理分组、项目、站点设置和 JSON 备份。初始化管理员还可在后台添加登录用户。`/oidc` 提供 YPAGE PASS 接入参数。
 
 ## 快速部署
 
@@ -55,7 +55,7 @@ curl http://localhost:3000/api/dashboard
 ## 相关文档
 
 - 需求与总规范：[docs/spec.md](./docs/spec.md)
-- 前端视觉设计规范（Swiss Mono 定稿）：[docs/ui-design-spec.md](./docs/ui-design-spec.md)
+- 前端视觉设计规范（Bento Frosted）：[docs/ui-design-spec.md](./docs/ui-design-spec.md)
 - 架构与 API 设计：[docs/architecture.md](./docs/architecture.md)
 - 自开发项目接入 YPAGE PASS 指南：[docs/oidc-integration-guide.md](./docs/oidc-integration-guide.md)
 - 前端风格原型归档：[docs/mockups/](./docs/mockups/)

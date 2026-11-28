@@ -1,6 +1,6 @@
 # YPAGE & YPAGE PASS 项目需求与落盘规范
 
-> 状态：后端、部署配置和 Swiss Mono 主页 / 管理界面已实现。
+> 状态：后端、部署配置和 Bento Frosted 主页 / 管理界面已实现。
 
 ## 1. 核心目标
 
@@ -36,9 +36,9 @@
 
 ## 4. 前端视觉风格（已定稿）
 
-- **选定风格**：**风格三 — Swiss Mono（瑞士极简 · Vercel / Geist 编辑感）**
-- **基准原型**：[docs/mockups/style-3-swiss-mono.html](./mockups/style-3-swiss-mono.html)
-- **详细规范**：见 [docs/ui-design-spec.md](./ui-design-spec.md)（纯白/OLED纯黑双主题、1px 建筑网格线、零冗余装饰、等宽元数据标签、克制语义状态色）。
+- **选定风格**：**风格二 — Bento Frosted（柔光玻璃卡片）**，页面宽度随窗口自适应
+- **基准原型**：[docs/mockups/style-2-bento-frosted.html](./mockups/style-2-bento-frosted.html)
+- **详细规范**：见 [docs/ui-design-spec.md](./ui-design-spec.md)
 
 ---
 
@@ -67,6 +67,6 @@
 ## 6. 里程碑进度
 
 - [x] 确定认证方案（Tinyauth v5 OIDC + 跨主域免密）与技术栈（方案 A：Next.js + SQLite 单镜像）
-- [x] 确定前端视觉风格：**风格三 · Swiss Mono**（[ui-design-spec.md](./ui-design-spec.md)）
+- [x] 确定前端视觉风格：**风格二 · Bento Frosted**（[ui-design-spec.md](./ui-design-spec.md)）
 - [x] 实现 SQLite、OIDC、REST API 与 Docker Compose / Nginx 配置
-- [x] 实现 Swiss Mono 主页和管理界面
+- [x] 实现 Bento Frosted 主页和管理界面

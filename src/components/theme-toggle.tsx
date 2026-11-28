@@ -39,7 +39,7 @@ export function ThemeToggle({ defaultTheme }: { defaultTheme?: Settings["default
 
   return (
     <button type="button" className="nav-link" onClick={toggle} aria-pressed={dark} aria-label={label} title={label}>
-      ◐
+      {dark ? "☀︎" : "☾"}
     </button>
   );
 }
