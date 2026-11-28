@@ -52,6 +52,10 @@ curl http://localhost:3000/api/dashboard
 
 本地 SQLite 默认位于 `data/ypage.db`。使用 `YPAGE_DB_PATH` 可切换数据库文件。调试局域网服务探测时，在环境变量 `PROBE_ALLOWED_PRIVATE_HOSTS` 中以逗号分隔允许访问的 `主机名[:端口]` 或 `IP[:端口]`。
 
+## 发布镜像
+
+在 GitHub 上**发布 Release** 时才会构建镜像并推到 `ghcr.io/amaoworks/ypage`，标签与 Release 的 tag 相同。正式版额外打上 `latest`。只推送 git tag，或只保存 Release 草稿，都不会打包。预发布在点击发布后也会打包，但不会更新 `latest`。
+
 ## 相关文档
 
 - 需求与总规范：[docs/spec.md](./docs/spec.md)
