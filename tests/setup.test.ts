@@ -10,7 +10,7 @@ process.env.YPAGE_MANAGED = "true";
 process.env.YPAGE_DB_PATH = ":memory:";
 const { proxy } = await import("../src/proxy.ts");
 const { assertSetupAccess, accountInput, setupInput } = await import("../src/lib/directory.ts");
-const { installation, isDirectoryOwner } = await import("../src/lib/installation.ts");
+const { installation, invalidateInstallationCache, isDirectoryOwner } = await import("../src/lib/installation.ts");
 const { getDb } = await import("../src/lib/db/index.ts");
 const { migratePublicUrl } = await import("../src/lib/public-url.ts");
 
@@ -114,5 +114,47 @@ oidc:
     delete process.env.YPAGE_PUBLIC_URL;
     db.exec("DELETE FROM installation");
     rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("proxy attaches CSP to portal routes, skips Tinyauth rewrites, and routes separate issuer hosts", async () => {
+  const db = getDb();
+  db.prepare("INSERT INTO installation VALUES (1, ?, ?, ?, ?, ?, 1)")
+    .run("https://home.example.org", "https://pass.example.org", "owner", "client-test", "session-test");
+  try {
+    const passResp = await proxy(new NextRequest("https://pass.example.org/custom-pass-page", { headers: { host: "pass.example.org" } }));
+    assert.equal(passResp.headers.get("x-middleware-rewrite"), "http://tinyauth:3000/custom-pass-page");
+    assert.equal(passResp.headers.get("content-security-policy"), null);
+
+    const healthResp = await proxy(new NextRequest("https://home.example.org/api/health", { headers: { host: "home.example.org" } }));
+    assert.match(healthResp.headers.get("content-security-policy") ?? "", /default-src 'self'/);
+    assert.match(healthResp.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
+
+    const setupResp = await proxy(new NextRequest("https://home.example.org/setup", { headers: { host: "home.example.org" } }));
+    assert.match(setupResp.headers.get("content-security-policy") ?? "", /object-src 'none'/);
+  } finally {
+    db.exec("DELETE FROM installation");
+  }
+});
+
+test("installation() caches ready records on file DB and invalidates cleanly", () => {
+  const prevPath = process.env.YPAGE_DB_PATH;
+  const db = getDb();
+  process.env.YPAGE_DB_PATH = "simulated-file-db";
+  invalidateInstallationCache();
+  db.prepare("INSERT INTO installation VALUES (1, ?, ?, ?, ?, ?, 1)")
+    .run("https://cached.example.org", "https://cached.example.org", "owner", "c-secret", "s-secret");
+  try {
+    assert.equal(installation()?.site, "https://cached.example.org");
+    // Direct DB edit stays cached until explicitly invalidated.
+    db.prepare("UPDATE installation SET site = ? WHERE id = 1").run("https://updated.example.org");
+    assert.equal(installation()?.site, "https://cached.example.org");
+    invalidateInstallationCache();
+    assert.equal(installation()?.site, "https://updated.example.org");
+  } finally {
+    invalidateInstallationCache();
+    db.exec("DELETE FROM installation");
+    if (prevPath === undefined) delete process.env.YPAGE_DB_PATH;
+    else process.env.YPAGE_DB_PATH = prevPath;
   }
 });

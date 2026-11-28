@@ -1,4 +1,4 @@
-import type { Probe, PortalUser, PublicOidc, StatusPhase } from "@/lib/portal-types";
+import type { Probe, PortalUser, PublicOidc } from "@/lib/portal-types";
 
 export const slowProbeMs = 800;
 
@@ -24,10 +24,6 @@ export function isHttpUrl(value: string): boolean {
 }
 
 export type ProbeTone = "online" | "degraded" | "offline" | "pending";
-
-export function formatCount(count: number): string {
-  return String(Math.max(0, count)).padStart(2, "0");
-}
 
 export function formatGroupIcon(icon: string): string {
   const trimmed = icon.trim();
@@ -68,20 +64,6 @@ export function probeTitle(probe: Pick<Probe, "status" | "httpStatus" | "latency
   }
   const slow = probe.latencyMs >= slowProbeMs ? "（高延迟）" : "";
   return `HTTP ${probe.httpStatus ?? 200} · ${probe.latencyMs}ms${slow}${timeSuffix}`;
-}
-
-export function healthSummary(
-  probed: number,
-  healthy: number,
-  enabled: boolean,
-  phase: StatusPhase,
-  known: number,
-): string {
-  if (!enabled) return "PROBES OFF";
-  if (probed === 0) return "NO PROBES";
-  if (phase === "error" && known === 0) return "PROBE FAILED";
-  if (phase === "loading" && known === 0) return "CHECKING";
-  return `${healthy}/${probed} HEALTHY`;
 }
 
 export function envTemplate(oidc: PublicOidc): string {

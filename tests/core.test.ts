@@ -5,9 +5,7 @@ import { searchApps, stepIndex } from "@/lib/search";
 import { safeNext } from "@/lib/auth/oidc";
 import {
   envTemplate,
-  formatCount,
   formatGroupIcon,
-  healthSummary,
   isHttpUrl,
   probeLabel,
   probeTitle,
@@ -15,6 +13,7 @@ import {
   tinyauthClientTemplate,
   toIconName,
 } from "@/lib/view";
+import { formatApiError } from "@/lib/client/api";
 import {
   createApp,
   createGroup,
@@ -73,7 +72,7 @@ describe("order helpers", () => {
 });
 
 describe("view & search helpers", () => {
-  it("formats probe tone, label, title, and health summary per Swiss Mono spec", () => {
+  it("formats probe tone, label, and title", () => {
     assert.equal(probeTone(undefined), "pending");
     assert.equal(probeLabel(undefined), "···");
 
@@ -94,17 +93,12 @@ describe("view & search helpers", () => {
     const offline = { status: "offline" as const, httpStatus: null, latencyMs: 4001, checkedAt: "2026-11-24T10:00:00.000Z" };
     assert.equal(probeTone(offline), "offline");
     assert.equal(probeLabel(offline), "OFF");
-
-    assert.equal(healthSummary(2, 1, false, "ready", 2), "PROBES OFF");
-    assert.equal(healthSummary(0, 0, true, "ready", 0), "NO PROBES");
-    assert.equal(healthSummary(3, 2, true, "ready", 3), "2/3 HEALTHY");
   });
 
-  it("handles counts, multi-codepoint emoji group icons, urls, and icon names", () => {
-    assert.equal(formatCount(2), "02");
-    assert.equal(formatCount(12), "12");
+  it("handles multi-codepoint emoji group icons, urls, icon names, and API error localization", () => {
     assert.equal(formatGroupIcon("code"), "");
     assert.equal(formatGroupIcon("⌘"), "⌘");
+    assert.equal(formatGroupIcon("💻"), "💻");
     assert.equal(formatGroupIcon("🛠️"), "🛠️");
     assert.equal(formatGroupIcon("👨‍💻"), "👨‍💻");
     assert.equal(isHttpUrl("https://example.com/app"), true);
@@ -113,6 +107,12 @@ describe("view & search helpers", () => {
     assert.equal(toIconName("BookOpen"), "book-open");
     assert.match(envTemplate({ brandName: "YPAGE PASS", issuer: null, discoveryUrl: null, scope: "openid" }), /OIDC_ISSUER=/);
     assert.match(tinyauthClientTemplate(), /trustedRedirectUris:/);
+    assert.equal(formatApiError({ error: { code: "not_found", message: "Group not found" } }), "请求的资源不存在");
+    assert.equal(formatApiError({ error: { code: "not_found", message: "分组不存在" } }), "分组不存在");
+    assert.equal(
+      formatApiError({ error: { code: "invalid_input", details: [{ path: ["siteTitle"], message: "Too small" }] } }),
+      "站点标题 格式不正确",
+    );
   });
 
   it("searches apps across name, description, group, and host", () => {
@@ -158,6 +158,7 @@ describe("SQLite store CRUD, reordering, and backup", () => {
   it("supports group/app CRUD, cross-group reorder, settings, and backup replace/merge", () => {
     const seededGroups = listGroups();
     assert.equal(seededGroups.length, 1);
+    assert.equal(formatGroupIcon(seededGroups[0].icon), "💻");
     assert.equal(listApps().length, 2);
 
     const g2 = createGroup({ name: "Infra", description: "基础设施", icon: "🛠️" });
@@ -250,7 +251,7 @@ describe("assertSameOrigin CSRF protection", () => {
           "sec-fetch-site": "cross-site",
         },
       });
-      assert.throws(() => assertSameOrigin(badOriginReq), /Origin is not allowed/);
+      assert.throws(() => assertSameOrigin(badOriginReq), /不允许的请求来源/);
 
       const crossSiteNoOrigin = new Request("https://home.example.com/api/groups", {
         method: "POST",
@@ -259,7 +260,7 @@ describe("assertSameOrigin CSRF protection", () => {
           "sec-fetch-site": "cross-site",
         },
       });
-      assert.throws(() => assertSameOrigin(crossSiteNoOrigin), /Cross-site request is not allowed/);
+      assert.throws(() => assertSameOrigin(crossSiteNoOrigin), /不允许跨站请求/);
     } finally {
       if (prevUrl === undefined) delete process.env.YPAGE_URL;
       else process.env.YPAGE_URL = prevUrl;

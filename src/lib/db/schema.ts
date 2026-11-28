@@ -14,7 +14,7 @@ export const webUrl = z.string().trim().min(1).max(2048).refine((value) => {
   } catch {
     return false;
   }
-}, "Expected an HTTP or HTTPS URL without credentials");
+}, "请填写不带账号密码的 HTTP 或 HTTPS 地址");
 
 const groupFields = z.strictObject({
   name: label,
@@ -77,7 +77,7 @@ const meta = { id: recordId, createdAt: timestamp, updatedAt: timestamp };
 export const groupSchema = groupFields.extend(meta);
 export const appSchema = appFields.extend(meta).superRefine((app, context) => {
   if (app.iconType === "image" && !webUrl.safeParse(app.iconValue).success) {
-    context.addIssue({ code: "custom", path: ["iconValue"], message: "Image icons require an HTTP or HTTPS URL" });
+    context.addIssue({ code: "custom", path: ["iconValue"], message: "图片图标需要填写 HTTP 或 HTTPS 地址" });
   }
 });
 

@@ -20,7 +20,7 @@
 | **认证中心 (YPAGE PASS)** | **Tinyauth v5.2** (`ghcr.io/tinyauthapp/tinyauth:v5.2.0`) | 原生通过 OIDC Basic OP 认证；通过 LLDAP 管理登录用户，使用配置文件登记 OIDC Client |
 | **跨主域免密机制** | **标准 OIDC + Tinyauth 登录会话** | 跨主域由浏览器跳转至 Tinyauth，复用其登录会话。客户端首次确认授权后可静默回跳 |
 | **无登录功能老项目兜底** | Nginx + `oauth2-proxy`（可选） | 若未来有不想改代码的跨主域小工具，旁挂 `oauth2-proxy` 对接 Tinyauth OIDC 即可 |
-| **YPAGE 形态与技术栈** | **方案 A：Next.js (App Router) + Tailwind CSS + shadcn/ui + SQLite** | 前后端一体化单 Docker 镜像（`output: "standalone"`），无 CORS 烦恼，开发与 UI 迭代效率最高 |
+| **YPAGE 形态与技术栈** | **Next.js (App Router Standalone) + 模块化原生 CSS + Lucide + SQLite** | 前后端一体化单 Docker 镜像（`output: "standalone"`），零多余样式框架依赖，无 CORS 烦恼 |
 | **数据存储** | **SQLite**（挂载 `/app/data/ypage.db`） | 零外部数据库依赖，WAL 模式，支持 JSON 一键导入/导出备份 |
 | **部署编排** | `docker-compose.yml`（YPAGE、Tinyauth、LLDAP） | 只发布 YPAGE 的本机端口，由宿主机 Nginx 提供 HTTPS，默认站点和认证服务共用一个域名 |
 
@@ -29,8 +29,8 @@
 ## 3. 访问控制与安全规范
 
 - **全站强登录保护**：导航卡片不区分公开/私密，**全部必须登录后可见**。
-- **路由拦截**：未登录访问 `/`、`/admin` 等任意页面直接 302 跳转至 `/api/auth/login`，拉起 YPAGE PASS OIDC (Authorization Code + PKCE `S256` + `state` + `nonce`) 登录流程；未登录访问 `/api/*`（除 `/api/health`、登录、回调和登出）统一返回 `401 Unauthorized`。
-- **Session 管理**：服务端签发 `HttpOnly + Secure + SameSite=Lax` JWT Cookie，绝不向前端暴露 `OIDC_CLIENT_SECRET`。
+- **路由拦截**：未登录访问 `/`、`/admin` 等任意页面直接 302 跳转至 `/api/auth/login`，拉起 YPAGE PASS OIDC (Authorization Code + PKCE `S256` + `state` + `nonce`) 登录流程；未登录访问 `/api/*`（除 `/api/health`、初始化、登录、回调和登出）统一返回 `401 Unauthorized`，前端收到 401 自动重定向重新登录。
+- **Session 管理与安全头**：服务端签发 `HttpOnly + Secure + SameSite=Lax` JWT Cookie，绝不向前端暴露 `OIDC_CLIENT_SECRET`；响应默认附加 `CSP`、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy` 与 `Permissions-Policy`。
 
 ---
 
@@ -45,15 +45,16 @@
 ## 5. 功能范围清单
 
 ### 5.1 主页导航（`/`）
-- **顶部导航栏**：品牌 Logo、**全局命令搜索框（`⌘K / Ctrl+K`）**（支持项目名/描述/域名检索并回车直达）、深/浅色主题切换、管理界面入口、当前登录用户与退出登录。
-- **分组卡片网格**：支持按分组筛选，卡片展示图标（支持自动抓取 Favicon / Lucide 图标 / 自定义图片 URL / Emoji）、名称、一句话描述、**实时在线状态圆点**（服务端并发轻量探测 + 延迟毫秒数）及 `SSO` 标识。
+- **顶部导航栏**：品牌 Logo、**全局命令搜索框（`⌘K / Ctrl+K` / `/`）**（支持名称、拼音全拼/首字母、描述和域名检索并回车直达）、浅色 / 深色 / 跟随系统三态主题切换、管理界面入口、当前登录用户与退出登录，移动端自动折叠为抽屉菜单。
+- **分组卡片网格**：支持按分组筛选（同步至 URL `?group=`）、**常用与置顶**卡片区、`1–9` 数字快捷键快速打开、自动 Favicon / Lucide 图标 / 自定义图片 URL / Emoji、一句话描述、**实时在线状态圆点**（服务端并发轻量探测 + 延迟毫秒数）及 `SSO` 标识。
 
-### 5.2 内置管理界面（`/admin` 或抽屉模式）
-- **分组管理**：新增、编辑、删除、排序。
-- **项目卡片管理**：新增、编辑、删除、拖拽排序与跨分组移动、健康检查开关与自定义探测 URL、图标预览。
-- **站点设置**：站点标题、副标题、默认主题、健康检查开关与间隔。
-- **数据备份**：一键导出完整 JSON 快照、校验后导入恢复（支持覆盖 / 合并模式）。
-- **YPAGE PASS 接入速查面板**：一键复制 OIDC Issuer / Discovery URL 与环境变量模板，方便新项目快速接入。
+### 5.2 内置管理界面（`/admin`）
+管理界面按 **导航内容 / 站点设置 / 用户管理 / 备份恢复** 四个标签页组织（同步至 URL `?tab=`）：
+- **分组与项目卡片管理**：新增、编辑（含自动识别网页标题和未保存离开提示）、删除（支持 5 秒撤销）、乐观更新拖拽排序与跨分组移动、健康检查开关与条件显示自定义探测 URL、图标实时预览。
+- **站点设置**：站点标题、副标题、认证品牌、默认主题、健康检查开关与间隔。
+- **用户管理**（初始化管理员可见）：查看 LLDAP 用户列表、创建登录用户、重置密码与删除非管理员成员。
+- **数据备份**：一键导出完整 JSON 快照、拖拽或选择文件校验后导入恢复（支持覆盖 / 合并模式）。
+- **YPAGE PASS 接入速查面板（`/oidc`）**：一键复制 OIDC Issuer / Discovery URL 与环境变量、Tinyauth 客户端模板。
 
 ### 5.3 配套运维与交付物
 - `Dockerfile`（Next.js standalone 多阶段最小镜像 + `HEALTHCHECK`）
@@ -61,12 +62,3 @@
 - `deploy/tinyauth/config.example.yaml`（YPAGE PASS 品牌定制 + OIDC Client 模板）
 - `deploy/nginx/pass.example.conf` & `deploy/nginx/ypage.example.conf`（跨主域名 HTTPS 反代模板）
 - `docs/oidc-integration-guide.md`（自开发项目接入 YPAGE PASS 速查指南）
-
----
-
-## 6. 里程碑进度
-
-- [x] 确定认证方案（Tinyauth v5 OIDC + 跨主域免密）与技术栈（方案 A：Next.js + SQLite 单镜像）
-- [x] 确定前端视觉风格：**风格二 · Bento Frosted**（[ui-design-spec.md](./ui-design-spec.md)）
-- [x] 实现 SQLite、OIDC、REST API 与 Docker Compose / Nginx 配置
-- [x] 实现 Bento Frosted 主页和管理界面

@@ -5,7 +5,7 @@ import { parseDocument } from "yaml";
 import { z } from "zod";
 import { callbackPath } from "./config";
 import { getDb, transaction } from "./db/index";
-import { installation, managed } from "./installation";
+import { installation, invalidateInstallationCache, managed } from "./installation";
 
 export const httpsOrigin = z.string().transform((value, ctx) => {
   const url = URL.parse(value);
@@ -48,7 +48,7 @@ export function migratePublicUrl(path = passConfigPath) {
   const db = getDb();
   transaction(db, () => {
     if (setup.ready) {
-      const config = parseDocument(readFileSync(path, "utf8"));
+      const config = parseDocument(readFileSync(/*turbopackIgnore: true*/ path, "utf8"));
       const redirectPath = ["oidc", "clients", "ypage", "trustedRedirectUris"];
       if (config.errors.length) throw new Error("Cannot parse the Tinyauth configuration");
       const callbacks: unknown = config.toJS()?.oidc?.clients?.ypage?.trustedRedirectUris;
@@ -63,4 +63,5 @@ export function migratePublicUrl(path = passConfigPath) {
     }
     db.prepare("UPDATE installation SET site = ?, issuer = ? WHERE id = 1").run(target, target);
   });
+  invalidateInstallationCache();
 }

@@ -21,6 +21,6 @@ export const GET = api(async (request) => {
     return response;
   } catch (error) {
     console.error("YPAGE OIDC login failed", { origin, error: error instanceof Error ? error.name : "unknown" });
-    throw new ApiError(502, "oidc_unavailable", "Unable to start YPAGE PASS sign-in");
+    throw new ApiError(502, "oidc_unavailable", "暂时无法连接到 YPAGE PASS 登录服务");
   }
 });

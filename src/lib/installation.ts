@@ -13,9 +13,31 @@ export type Installation = {
   ready: number;
 };
 
+type InstallationCache = {
+  dbPath: string;
+  value: Installation;
+};
+
+const runtime = globalThis as typeof globalThis & { ypageInstallationCache?: InstallationCache };
+
+export function invalidateInstallationCache(): void {
+  runtime.ypageInstallationCache = undefined;
+}
+
 export function installation(): Installation | undefined {
   if (!managed) return undefined;
-  return getDb().prepare("SELECT site, issuer, owner, clientSecret, sessionSecret, ready FROM installation WHERE id = 1").get() as Installation | undefined;
+  const dbPath = process.env.YPAGE_DB_PATH || "default";
+  const cacheable = dbPath !== ":memory:";
+  if (cacheable && runtime.ypageInstallationCache?.dbPath === dbPath) {
+    return runtime.ypageInstallationCache.value;
+  }
+  const saved = getDb()
+    .prepare("SELECT site, issuer, owner, clientSecret, sessionSecret, ready FROM installation WHERE id = 1")
+    .get() as Installation | undefined;
+  if (cacheable && saved?.ready) {
+    runtime.ypageInstallationCache = { dbPath, value: saved };
+  }
+  return saved;
 }
 
 export function isDirectoryOwner(user: { username?: string } | null) {

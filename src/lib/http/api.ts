@@ -27,7 +27,7 @@ export function json(data: unknown, status = 200): Response {
 }
 
 export function unauthorized(): Response {
-  return json({ error: { code: "unauthorized", message: "Sign in required" } }, 401);
+  return json({ error: { code: "unauthorized", message: "请先登录" } }, 401);
 }
 
 function isAllowedDevOrigin(origin: string, request: Request): boolean {
@@ -51,11 +51,11 @@ export function assertSameOrigin(request: Request): void {
       const expectedOrigin = devAuthBypass && !process.env.YPAGE_URL?.trim()
         ? `${new URL(request.url).protocol}//${request.headers.get("host")}`
         : appOrigin();
-      if (origin !== expectedOrigin) throw new ApiError(403, "forbidden", "Origin is not allowed");
+      if (origin !== expectedOrigin) throw new ApiError(403, "forbidden", "不允许的请求来源");
     }
   }
   if (request.headers.get("sec-fetch-site") === "cross-site") {
-    throw new ApiError(403, "forbidden", "Cross-site request is not allowed");
+    throw new ApiError(403, "forbidden", "不允许跨站请求");
   }
 }
 
@@ -76,10 +76,10 @@ export function api<Args extends unknown[]>(
       }
       if (error instanceof z.ZodError) {
         const details = error.issues.map(({ path, message }) => ({ path, message }));
-        return json({ error: { code: "invalid_input", message: "Invalid input", details } }, 400);
+        return json({ error: { code: "invalid_input", message: "请求参数格式不正确", details } }, 400);
       }
       console.error("YPAGE API request failed", error);
-      return json({ error: { code: "internal_error", message: "Internal server error" } }, 500);
+      return json({ error: { code: "internal_error", message: "服务器内部错误" } }, 500);
     }
   };
 }
@@ -99,11 +99,11 @@ export function requireApiAuth<Args extends unknown[]>(
 export async function readJson(request: Request, limit = 64 * 1024): Promise<unknown> {
   const mediaType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (mediaType !== "application/json") {
-    throw new ApiError(415, "unsupported_media_type", "Expected application/json");
+    throw new ApiError(415, "unsupported_media_type", "请求体需要为 application/json");
   }
 
-  const tooLarge = () => new ApiError(413, "payload_too_large", "Request body is too large");
-  const malformed = () => new ApiError(400, "invalid_json", "Invalid JSON body");
+  const tooLarge = () => new ApiError(413, "payload_too_large", "请求内容超过大小限制");
+  const malformed = () => new ApiError(400, "invalid_json", "请求体不是有效的 JSON");
 
   if (Number(request.headers.get("content-length")) > limit) throw tooLarge();
   const reader = request.body?.getReader();

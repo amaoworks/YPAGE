@@ -20,12 +20,20 @@ export function Modal({
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
+    const handleCancel = (event: Event) => {
+      event.preventDefault();
+      onCloseRef.current();
+    };
     const handleClose = () => onCloseRef.current();
     if (!node.open) node.showModal();
+    node.addEventListener("cancel", handleCancel);
     node.addEventListener("close", handleClose);
     // Don't call dialog.close() while unmounting. Strict Mode replays this
     // effect, and that close event can dismiss the dialog that just reopened.
-    return () => node.removeEventListener("close", handleClose);
+    return () => {
+      node.removeEventListener("cancel", handleCancel);
+      node.removeEventListener("close", handleClose);
+    };
   }, []);
 
   return (
@@ -39,51 +47,5 @@ export function Modal({
     >
       {children}
     </dialog>
-  );
-}
-
-export function Field({
-  label,
-  children,
-  hint,
-  wide = false,
-}: {
-  label: string;
-  children: ReactNode;
-  hint?: string;
-  wide?: boolean;
-}) {
-  return (
-    <label className={wide ? "field wide" : "field"}>
-      <span>{label}</span>
-      {children}
-      {hint ? <small>{hint}</small> : null}
-    </label>
-  );
-}
-
-export function Switch({
-  checked,
-  label,
-  onChange,
-  disabled = false,
-}: {
-  checked: boolean;
-  label: string;
-  onChange: (checked: boolean) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      className="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-    >
-      <i />
-    </button>
   );
 }

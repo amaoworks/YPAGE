@@ -37,7 +37,7 @@ export function listApps(groupId?: string): App[] {
 }
 
 function notFound(entity: "Group" | "App") {
-  return new ApiError(404, "not_found", `${entity} not found`);
+  return new ApiError(404, "not_found", entity === "Group" ? "分组不存在" : "项目不存在");
 }
 
 function findGroup(id: string): Group {
@@ -143,7 +143,7 @@ export function deleteApp(id: string): void {
 
 function assertUniqueIds(items: { id: string }[]): void {
   if (new Set(items.map(({ id }) => id)).size !== items.length) {
-    throw new ApiError(400, "duplicate_id", "Duplicate IDs are not allowed");
+    throw new ApiError(400, "duplicate_id", "提交数据中包含重复的 ID");
   }
 }
 
@@ -157,7 +157,7 @@ function applyOrder<T extends { id: string; sortOrder: number; updatedAt: string
   const positions = new Map(ordered.map((item) => [item.sortOrder, item]));
   const total = remaining.length + ordered.length;
   if (positions.size !== ordered.length || ordered.some(({ sortOrder }) => sortOrder >= total)) {
-    throw new ApiError(400, "invalid_order", "Positions must be distinct zero-based indexes within the destination");
+    throw new ApiError(400, "invalid_order", "排序位置无效，请刷新页面后重试");
   }
 
   const now = new Date().toISOString();
@@ -254,7 +254,7 @@ export function importBackup(mode: "merge" | "replace", backup: Backup) {
       for (const { id } of listGroups()) validGroups.add(id);
     }
     if (backup.apps.some(({ groupId }) => !validGroups.has(groupId))) {
-      throw new ApiError(400, "invalid_backup", "Every app in the backup must reference an existing group");
+      throw new ApiError(400, "invalid_backup", "备份中存在无效的分组引用");
     }
     if (mode === "replace") db.exec("DELETE FROM groups; DELETE FROM settings;");
     for (const group of backup.groups) writeGroup(group);

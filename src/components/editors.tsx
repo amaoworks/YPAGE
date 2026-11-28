@@ -6,7 +6,9 @@ import { apiSend } from "@/lib/client/api";
 import type { PortalGroup } from "@/lib/portal-types";
 import { isHttpUrl, toIconName } from "@/lib/view";
 import { AppIcon, isKnownLucideIcon } from "@/components/app-icon";
-import { Field, Modal, Switch } from "@/components/modal";
+import { Field } from "@/components/ui/field";
+import { Modal } from "@/components/ui/modal";
+import { Switch } from "@/components/ui/switch";
 import { usePortal } from "@/components/shell";
 
 export function GroupEditor({
@@ -19,11 +21,27 @@ export function GroupEditor({
   onDelete: (group: PortalGroup) => void;
 }) {
   const { refresh, notify } = usePortal();
-  const [name, setName] = useState(group?.name ?? "");
-  const [description, setDescription] = useState(group?.description ?? "");
-  const [icon, setIcon] = useState(group?.icon ?? "");
+  const initialName = group?.name ?? "";
+  const initialDescription = group?.description ?? "";
+  const initialIcon = group?.icon ?? "";
+
+  const [name, setName] = useState(initialName);
+  const [description, setDescription] = useState(initialDescription);
+  const [icon, setIcon] = useState(initialIcon);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  const dirty = name !== initialName || description !== initialDescription || icon !== initialIcon;
+
+  function requestClose() {
+    if (saving) return;
+    if (dirty && !confirmDiscard) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  }
 
   async function save() {
     const payload = { name: name.trim(), description: description.trim(), icon: icon.trim() };
@@ -37,7 +55,7 @@ export function GroupEditor({
       if (group) await apiSend(`/api/groups/${group.id}`, "PATCH", payload);
       else await apiSend("/api/groups", "POST", payload);
       await refresh();
-      notify(group ? "分组已更新" : "分组已创建");
+      notify(group ? "分组已更新" : "分组已创建", { tone: "success" });
       onClose();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "保存失败");
@@ -47,12 +65,21 @@ export function GroupEditor({
   }
 
   return (
-    <Modal onClose={onClose} className="drawer" labelledBy="group-editor-title">
+    <Modal onClose={requestClose} className="drawer" labelledBy="group-editor-title">
       <div className="drawer-body">
         <div className="drawer-head">
           <h2 id="group-editor-title">{group ? "编辑分组" : "新建分组"}</h2>
-          <button type="button" className="text-btn" onClick={onClose}>关闭</button>
+          <button type="button" className="text-btn" onClick={requestClose}>关闭</button>
         </div>
+        {confirmDiscard ? (
+          <div className="discard-banner" role="alert">
+            <span>有未保存的更改，确定放弃吗？</span>
+            <div className="discard-actions">
+              <button type="button" className="text-btn" onClick={() => setConfirmDiscard(false)}>继续编辑</button>
+              <button type="button" className="text-btn danger-btn" onClick={onClose}>放弃更改</button>
+            </div>
+          </div>
+        ) : null}
         <form
           className="drawer-form"
           onSubmit={(event) => {
@@ -61,13 +88,38 @@ export function GroupEditor({
           }}
         >
           <Field label="名称">
-            <input value={name} maxLength={120} autoComplete="off" onChange={(event) => setName(event.target.value)} />
+            <input
+              value={name}
+              maxLength={120}
+              autoComplete="off"
+              onChange={(event) => {
+                setName(event.target.value);
+                setConfirmDiscard(false);
+              }}
+            />
           </Field>
           <Field label="描述">
-            <textarea value={description} maxLength={500} rows={3} onChange={(event) => setDescription(event.target.value)} />
+            <textarea
+              value={description}
+              maxLength={500}
+              rows={3}
+              onChange={(event) => {
+                setDescription(event.target.value);
+                setConfirmDiscard(false);
+              }}
+            />
           </Field>
           <Field label="图标" hint="可选，显示为一个 Emoji 或短符号。">
-            <input value={icon} maxLength={16} autoComplete="off" placeholder="⌘" onChange={(event) => setIcon(event.target.value)} />
+            <input
+              value={icon}
+              maxLength={16}
+              autoComplete="off"
+              placeholder="⌘"
+              onChange={(event) => {
+                setIcon(event.target.value);
+                setConfirmDiscard(false);
+              }}
+            />
           </Field>
           {error ? <p className="form-error">{error}</p> : null}
           <div className="actions">
@@ -76,7 +128,7 @@ export function GroupEditor({
                 删除
               </button>
             ) : null}
-            <button type="button" className="text-btn" onClick={onClose}>取消</button>
+            <button type="button" className="text-btn" onClick={requestClose}>取消</button>
             <button type="submit" className="inv-btn" disabled={saving}>{saving ? "保存中" : "保存"}</button>
           </div>
         </form>
@@ -99,22 +151,27 @@ export function AppEditor({
   onDelete: (app: App) => void;
 }) {
   const { refresh, notify } = usePortal();
-  const [draft, setDraft] = useState({
+  const [initial] = useState(() => ({
     groupId: app?.groupId ?? groupId,
     name: app?.name ?? "",
     description: app?.description ?? "",
     url: app?.url ?? "https://",
-    iconType: app?.iconType ?? "favicon" as App["iconType"],
+    iconType: (app?.iconType ?? "favicon") as App["iconType"],
     iconValue: app?.iconValue ?? "",
     ssoEnabled: app?.ssoEnabled ?? false,
     healthCheckEnabled: app?.healthCheckEnabled ?? false,
     healthCheckUrl: app?.healthCheckUrl ?? "",
     openInNewTab: app?.openInNewTab ?? true,
-  });
+  }));
+  const [draft, setDraft] = useState(initial);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [fetchingMeta, setFetchingMeta] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [debouncedUrl, setDebouncedUrl] = useState(draft.url);
   const [debouncedIconValue, setDebouncedIconValue] = useState(draft.iconValue);
+
+  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -147,6 +204,42 @@ export function AppEditor({
 
   function update<K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
+    setConfirmDiscard(false);
+  }
+
+  function requestClose() {
+    if (saving) return;
+    if (dirty && !confirmDiscard) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  }
+
+  async function identifyMeta(manual = false) {
+    const target = draft.url.trim();
+    if (!isHttpUrl(target) || fetchingMeta) return;
+    setFetchingMeta(true);
+    try {
+      const meta = await apiSend<{ title: string; description: string }>(
+        `/api/meta?url=${encodeURIComponent(target)}`,
+        "GET",
+      );
+      if (meta.title || meta.description) {
+        setDraft((current) => ({
+          ...current,
+          name: current.name.trim() ? current.name : meta.title || current.name,
+          description: current.description.trim() ? current.description : meta.description || current.description,
+        }));
+        if (manual) notify("已自动识别网站信息");
+      } else if (manual) {
+        notify("未识别到页面标题");
+      }
+    } catch {
+      if (manual) notify("无法获取网站标题", { tone: "error" });
+    } finally {
+      setFetchingMeta(false);
+    }
   }
 
   async function save() {
@@ -173,7 +266,7 @@ export function AppEditor({
       if (app) await apiSend(`/api/apps/${app.id}`, "PATCH", payload);
       else await apiSend("/api/apps", "POST", payload);
       await refresh();
-      notify(app ? "项目已更新" : "项目已创建");
+      notify(app ? "项目已更新" : "项目已创建", { tone: "success" });
       onClose();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "保存失败");
@@ -183,12 +276,21 @@ export function AppEditor({
   }
 
   return (
-    <Modal onClose={onClose} className="drawer" labelledBy="app-editor-title">
+    <Modal onClose={requestClose} className="drawer" labelledBy="app-editor-title">
       <div className="drawer-body">
         <div className="drawer-head">
           <h2 id="app-editor-title">{app ? "编辑项目" : "新建项目"}</h2>
-          <button type="button" className="text-btn" onClick={onClose}>关闭</button>
+          <button type="button" className="text-btn" onClick={requestClose}>关闭</button>
         </div>
+        {confirmDiscard ? (
+          <div className="discard-banner" role="alert">
+            <span>有未保存的更改，确定放弃吗？</span>
+            <div className="discard-actions">
+              <button type="button" className="text-btn" onClick={() => setConfirmDiscard(false)}>继续编辑</button>
+              <button type="button" className="text-btn danger-btn" onClick={onClose}>放弃更改</button>
+            </div>
+          </div>
+        ) : null}
         <form
           className="drawer-form"
           onSubmit={(event) => {
@@ -201,22 +303,37 @@ export function AppEditor({
               {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
             </select>
           </Field>
+          <Field label="地址 URL" hint="填写完整地址后可自动识别页面标题。">
+            <div className="input-with-btn">
+              <input
+                value={draft.url}
+                maxLength={2048}
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="https://app.example.com"
+                onChange={(event) => update("url", event.target.value)}
+                onBlur={() => {
+                  if (!app && !draft.name.trim() && isHttpUrl(draft.url.trim())) {
+                    void identifyMeta(false);
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="text-btn"
+                disabled={fetchingMeta || !isHttpUrl(draft.url.trim())}
+                onClick={() => void identifyMeta(true)}
+              >
+                {fetchingMeta ? "识别中…" : "识别标题"}
+              </button>
+            </div>
+          </Field>
           <Field label="名称">
             <input value={draft.name} maxLength={120} autoComplete="off" onChange={(event) => update("name", event.target.value)} />
           </Field>
           <Field label="描述">
             <textarea value={draft.description} maxLength={500} rows={3} onChange={(event) => update("description", event.target.value)} />
-          </Field>
-          <Field label="地址 URL">
-            <input
-              value={draft.url}
-              maxLength={2048}
-              inputMode="url"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="https://app.example.com"
-              onChange={(event) => update("url", event.target.value)}
-            />
           </Field>
           <Field label="图标类型">
             <select value={draft.iconType} onChange={(event) => update("iconType", event.target.value as App["iconType"])}>
@@ -260,21 +377,23 @@ export function AppEditor({
             <span>健康检查</span>
             <Switch checked={draft.healthCheckEnabled} label="健康检查" onChange={(checked) => update("healthCheckEnabled", checked)} />
           </label>
-          <Field label="探测 URL" hint="开启健康检查后生效，留空则探测项目地址。">
-            <input
-              value={draft.healthCheckUrl}
-              maxLength={2048}
-              inputMode="url"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="可选，例如 https://app.example.com/health"
-              onChange={(event) => update("healthCheckUrl", event.target.value)}
-            />
-          </Field>
+          {draft.healthCheckEnabled ? (
+            <Field label="探测 URL" hint="留空则直接探测项目地址。">
+              <input
+                value={draft.healthCheckUrl}
+                maxLength={2048}
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="可选，例如 https://app.example.com/health"
+                onChange={(event) => update("healthCheckUrl", event.target.value)}
+              />
+            </Field>
+          ) : null}
           {error ? <p className="form-error">{error}</p> : null}
           <div className="actions">
             {app ? <button type="button" className="text-btn danger-btn" onClick={() => onDelete(app)}>删除</button> : null}
-            <button type="button" className="text-btn" onClick={onClose}>取消</button>
+            <button type="button" className="text-btn" onClick={requestClose}>取消</button>
             <button type="submit" className="inv-btn" disabled={saving}>{saving ? "保存中" : "保存"}</button>
           </div>
         </form>

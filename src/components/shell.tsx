@@ -1,23 +1,49 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
+import { Menu, Search, X } from "lucide-react";
 import { apiSend } from "@/lib/client/api";
 import type { PortalData, Probe, StatusPayload, StatusPhase } from "@/lib/portal-types";
 import { searchApps, stepIndex, type SearchHit } from "@/lib/search";
 import { displayName } from "@/lib/view";
 import { AppIcon } from "@/components/app-icon";
-import { Modal } from "@/components/modal";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { Modal } from "@/components/ui/modal";
+import { ThemeToggle, type ThemeMode } from "@/components/theme-toggle";
+
+export type NotifyOptions = {
+  action?: { label: string; onClick: () => void };
+  duration?: number;
+  tone?: "default" | "success" | "error";
+};
+
+type ToastItem = {
+  id: number;
+  message: string;
+  action?: { label: string; onClick: () => void };
+  tone: "default" | "success" | "error";
+};
 
 type PortalContextValue = {
   data: PortalData;
+  setData: Dispatch<SetStateAction<PortalData>>;
   refresh: () => Promise<void>;
   statuses: Map<string, Probe>;
   statusPhase: StatusPhase;
   refreshStatus: (force?: boolean) => Promise<void>;
-  notify: (message: string) => void;
+  notify: (message: string, options?: NotifyOptions) => void;
   openSearch: () => void;
 };
 
@@ -35,6 +61,11 @@ const nav = [
   { href: "/oidc", label: "OIDC" },
 ];
 
+const routeTitles: Record<string, string> = {
+  "/admin": "管理",
+  "/oidc": "OIDC",
+};
+
 function isActive(pathname: string, href: string): boolean {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 }
@@ -44,42 +75,73 @@ export function openTarget(url: string, openInNewTab: boolean): void {
   else window.location.assign(url);
 }
 
-export function Shell({ initial, children }: { initial: PortalData; children: ReactNode }) {
-  const router = useRouter();
+export function Shell({
+  initial,
+  initialTheme,
+  children,
+}: {
+  initial: PortalData;
+  initialTheme?: ThemeMode | null;
+  children: ReactNode;
+}) {
   const pathname = usePathname();
   const [data, setData] = useState(initial);
   const [statuses, setStatuses] = useState<Map<string, Probe>>(() => new Map());
   const [statusPhase, setStatusPhase] = useState<StatusPhase>(initial.settings.showHealthStatus ? "loading" : "off");
-  const [toasts, setToasts] = useState<{ id: number; message: string }[]>([]);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [shortcut, setShortcut] = useState("Ctrl K");
   const toastId = useRef(0);
+  const toastTimers = useRef<Map<number, number>>(new Map());
   const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    setData(initial);
-  }, [initial]);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const apple = /\b(Mac|iPhone|iPad|iPod)\b/i.test(navigator.platform) || /\bMac OS X\b/.test(navigator.userAgent);
     if (apple) setShortcut("⌘K");
   }, []);
 
-  const notify = useCallback((message: string) => {
+  useEffect(() => {
+    const prefix = routeTitles[pathname];
+    document.title = prefix ? `${prefix} · ${data.settings.siteTitle}` : data.settings.siteTitle;
+  }, [pathname, data.settings.siteTitle]);
+
+  useEffect(() => {
+    const timers = toastTimers.current;
+    return () => {
+      for (const timer of timers.values()) window.clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
+
+  const dismissToast = useCallback((id: number) => {
+    const timer = toastTimers.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      toastTimers.current.delete(id);
+    }
+    setToasts((items) => items.filter((item) => item.id !== id));
+  }, []);
+
+  const notify = useCallback((message: string, options?: NotifyOptions) => {
     const id = toastId.current + 1;
     toastId.current = id;
-    setToasts((items) => [...items.slice(-2), { id, message }]);
-    window.setTimeout(() => {
+    const duration = options?.duration ?? (options?.action ? 5000 : 2800);
+    const tone = options?.tone ?? "default";
+    setToasts((items) => [...items.slice(-2), { id, message, action: options?.action, tone }]);
+    const timer = window.setTimeout(() => {
+      toastTimers.current.delete(id);
       setToasts((items) => items.filter((item) => item.id !== id));
-    }, 2600);
+    }, duration);
+    toastTimers.current.set(id, timer);
   }, []);
 
   const refresh = useCallback(async () => {
     const next = await apiSend<PortalData>("/api/dashboard", "GET");
     setData(next);
-    router.refresh();
-  }, [router]);
+  }, []);
 
   const refreshStatus = useCallback(async (force = false) => {
     try {
@@ -93,7 +155,7 @@ export function Shell({ initial, children }: { initial: PortalData; children: Re
       setStatusPhase("ready");
     } catch (error) {
       setStatusPhase("error");
-      if (force) notify(error instanceof Error ? error.message : "状态刷新失败");
+      if (force) notify(error instanceof Error ? error.message : "状态刷新失败", { tone: "error" });
     }
   }, [notify]);
 
@@ -155,6 +217,7 @@ export function Shell({ initial, children }: { initial: PortalData; children: Re
   useEffect(() => {
     setSearchOpen(false);
     setMenuOpen(false);
+    setMobileMenuOpen(false);
   }, [pathname]);
 
   useEffect(() => {
@@ -173,19 +236,36 @@ export function Shell({ initial, children }: { initial: PortalData; children: Re
     };
   }, [menuOpen]);
 
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onPointer = (event: MouseEvent) => {
+      if (!mobileMenuRef.current?.contains(event.target as Node)) setMobileMenuOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onPointer);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onPointer);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [mobileMenuOpen]);
+
   async function logout() {
     setMenuOpen(false);
+    setMobileMenuOpen(false);
     try {
       const result = await apiSend<{ logoutUrl: string | null }>("/api/auth/logout", "POST");
       if (result.logoutUrl) window.location.assign(result.logoutUrl);
       else notify("本地开发模式会保持登录");
     } catch (error) {
-      notify(error instanceof Error ? error.message : "退出失败");
+      notify(error instanceof Error ? error.message : "退出失败", { tone: "error" });
     }
   }
 
   const value = useMemo(
-    () => ({ data, refresh, statuses, statusPhase, refreshStatus, notify, openSearch: () => setSearchOpen(true) }),
+    () => ({ data, setData, refresh, statuses, statusPhase, refreshStatus, notify, openSearch: () => setSearchOpen(true) }),
     [data, refresh, statuses, statusPhase, refreshStatus, notify],
   );
 
@@ -194,28 +274,46 @@ export function Shell({ initial, children }: { initial: PortalData; children: Re
   return (
     <PortalContext.Provider value={value}>
       <div className="shell">
-        <header className="nav">
+        <header className="nav" ref={mobileMenuRef}>
           <Link href="/" className="brand">
             <span className="logo-sq" aria-hidden="true">{mark}</span>
             <span className="brand-name">{data.settings.siteTitle}</span>
           </Link>
-          <button type="button" className="search-pill" aria-keyshortcuts="Control+K Meta+K /" onClick={() => setSearchOpen(true)}>
-            <span>搜索应用、服务…</span>
+          <button
+            type="button"
+            className="search-pill"
+            aria-keyshortcuts="Control+K Meta+K /"
+            onClick={() => setSearchOpen(true)}
+          >
+            <span className="search-pill-label">
+              <Search size={14} strokeWidth={1.8} aria-hidden="true" />
+              <span>搜索应用、服务或拼音…</span>
+            </span>
             <kbd>{shortcut}</kbd>
           </button>
           <div className="nav-right">
-            {nav.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={isActive(pathname, item.href) ? "nav-link active" : "nav-link"}
-                aria-current={isActive(pathname, item.href) ? "page" : undefined}
-              >
-                {item.label}
-              </Link>
-            ))}
-            <ThemeToggle defaultTheme={data.settings.defaultTheme} />
-            <div className="user-menu" ref={menuRef}>
+            <nav className="nav-links" aria-label="主导航">
+              {nav.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={isActive(pathname, item.href) ? "nav-link active" : "nav-link"}
+                  aria-current={isActive(pathname, item.href) ? "page" : undefined}
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </nav>
+            <button
+              type="button"
+              className="nav-link icon-only mobile-only"
+              aria-label="搜索应用"
+              onClick={() => setSearchOpen(true)}
+            >
+              <Search size={15} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+            <ThemeToggle initialTheme={initialTheme} defaultTheme={data.settings.defaultTheme} />
+            <div className="user-menu desktop-only" ref={menuRef}>
               <button
                 type="button"
                 className={menuOpen ? "nav-link active" : "nav-link"}
@@ -237,14 +335,65 @@ export function Shell({ initial, children }: { initial: PortalData; children: Re
                 </div>
               ) : null}
             </div>
+            <button
+              type="button"
+              className={mobileMenuOpen ? "nav-link icon-only mobile-only active" : "nav-link icon-only mobile-only"}
+              aria-label={mobileMenuOpen ? "关闭菜单" : "打开菜单"}
+              aria-expanded={mobileMenuOpen}
+              onClick={() => setMobileMenuOpen((open) => !open)}
+            >
+              {mobileMenuOpen ? <X size={16} strokeWidth={1.8} /> : <Menu size={16} strokeWidth={1.8} />}
+            </button>
           </div>
+          {mobileMenuOpen ? (
+            <div className="mobile-drawer" role="menu" aria-label="移动端导航菜单">
+              <div className="mobile-drawer-links">
+                {nav.map((item) => (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    role="menuitem"
+                    className={isActive(pathname, item.href) ? "mobile-nav-item active" : "mobile-nav-item"}
+                    aria-current={isActive(pathname, item.href) ? "page" : undefined}
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+              </div>
+              <div className="mobile-drawer-foot">
+                <div className="user-pop-meta">
+                  <p className="user-pop-name">{data.user.name}</p>
+                  {data.user.email ? <p className="user-pop-sub">{data.user.email}</p> : null}
+                </div>
+                <button type="button" className="text-btn danger-btn" role="menuitem" onClick={() => void logout()}>
+                  退出登录
+                </button>
+              </div>
+            </div>
+          ) : null}
         </header>
         {children}
       </div>
       {searchOpen ? <CommandPalette groups={data.groups} onClose={() => setSearchOpen(false)} /> : null}
       <div className="toasts" aria-live="polite">
         {toasts.map((toast) => (
-          <div key={toast.id} className="toast" role="status">{toast.message}</div>
+          <div key={toast.id} className={`toast toast-${toast.tone}`} role="status">
+            <span>{toast.message}</span>
+            {toast.action ? (
+              <button
+                type="button"
+                className="toast-action"
+                onClick={() => {
+                  const action = toast.action;
+                  dismissToast(toast.id);
+                  action?.onClick();
+                }}
+              >
+                {toast.action.label}
+              </button>
+            ) : null}
+          </div>
         ))}
       </div>
     </PortalContext.Provider>
@@ -268,6 +417,7 @@ function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onC
   }, [hits, index]);
 
   function choose(hit: SearchHit) {
+    window.dispatchEvent(new CustomEvent("ypage:visit", { detail: { appId: hit.appId } }));
     openTarget(hit.url, hit.openInNewTab);
     onClose();
   }
@@ -282,7 +432,7 @@ function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onC
         aria-controls="search-list"
         aria-autocomplete="list"
         aria-activedescendant={hits[index] ? `hit-${hits[index].appId}` : undefined}
-        placeholder="搜索项目、描述或域名…"
+        placeholder="搜索项目名称、拼音、描述或域名…"
         value={query}
         onChange={(event) => {
           setQuery(event.target.value);

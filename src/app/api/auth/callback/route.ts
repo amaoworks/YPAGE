@@ -25,20 +25,20 @@ export const GET = api(async (request) => {
   const url = new URL(request.url);
   const state = url.searchParams.get("state");
   if (!state || !/^[A-Za-z0-9_-]{32,128}$/.test(state)) {
-    throw new ApiError(400, "invalid_oidc_state", "Invalid sign-in state");
+    throw new ApiError(400, "invalid_oidc_state", "登录状态无效，请重新登录");
   }
 
   const jar = await cookies();
   const name = `ypage_oidc_${state}`;
   const pending = jar.get(name)?.value;
-  if (!pending) throw new ApiError(400, "invalid_oidc_state", "Sign-in request has expired");
+  if (!pending) throw new ApiError(400, "invalid_oidc_state", "登录请求已过期，请重新登录");
 
   const flow = flowSchema.safeParse(await verifyAuthToken("oidc-flow", pending));
   if (!flow.success || flow.data.state !== state) {
-    return clearFlowError(name, 400, "invalid_oidc_state", "Invalid sign-in state");
+    return clearFlowError(name, 400, "invalid_oidc_state", "登录状态无效，请重新登录");
   }
   if (url.searchParams.has("error") || !url.searchParams.get("code")) {
-    return clearFlowError(name, 400, "oidc_login_failed", "YPAGE PASS did not authorize this sign-in");
+    return clearFlowError(name, 400, "oidc_login_failed", "YPAGE PASS 未授权此次登录");
   }
 
   try {
@@ -52,6 +52,6 @@ export const GET = api(async (request) => {
     return response;
   } catch (error) {
     console.error("YPAGE OIDC callback failed", { name: error instanceof Error ? error.name : "unknown" });
-    return clearFlowError(name, 400, "oidc_login_failed", "Unable to verify YPAGE PASS sign-in");
+    return clearFlowError(name, 400, "oidc_login_failed", "无法验证 YPAGE PASS 登录结果");
   }
 });
