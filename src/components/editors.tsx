@@ -6,7 +6,6 @@ import { apiSend } from "@/lib/client/api";
 import type { PortalGroup } from "@/lib/portal-types";
 import { isHttpUrl, toIconName } from "@/lib/view";
 import { AppIcon, isKnownLucideIcon } from "@/components/app-icon";
-import { ConnectSnippet } from "@/components/connect-snippet";
 import { Field } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { Switch } from "@/components/ui/switch";
@@ -403,14 +402,11 @@ export function AppEditor({
             <Switch checked={draft.ssoEnabled} label={`使用 ${data.oidc.brandName}`} onChange={(checked) => update("ssoEnabled", checked)} />
           </label>
           {draft.ssoEnabled ? (
-            <ConnectSnippet
-              oidc={data.oidc}
-              name={draft.name}
-              url={draft.url}
-              alreadyRegistered={Boolean(app?.ssoEnabled)}
-              showGuideLink
-              appId={app?.id}
-            />
+            <p className="note">
+              <a href={app ? `/oidc?app=${encodeURIComponent(app.id)}` : "/oidc"} target="_blank" rel="noopener noreferrer">
+                前往 {data.oidc.brandName} 客户端管理
+              </a>
+            </p>
           ) : null}
           <label className="switch-row">
             <span>健康检查</span>

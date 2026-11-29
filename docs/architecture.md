@@ -2,42 +2,44 @@
 
 ## 1. 整体架构
 
-YPAGE 采用 **前后端一体化单镜像（Next.js App Router Standalone + SQLite）** 架构，与 **Tinyauth v5（YPASS）** 通过 `docker-compose.yml` 编排在一起。默认一个 HTTPS 域名，由 Nginx 转发到 YPAGE 的本机端口。YPAGE 把该域名的认证页面和协议端点转发给 Compose 内网的 Tinyauth。已配置单独认证域名的实例也可把两个域名转发到同一端口。LLDAP 持久化登录账号。
+YPAGE 在一个容器里运行 Next.js Standalone 和内置的 YPASS。SQLite 保存导航、账号、客户端、OIDC 会话与签名密钥。默认一个 HTTPS 域名，也可以为 YPASS 配置独立域名。
 
 ```text
-Browser
-  │
-  ├── HTTPS ──► Nginx (home.domain-b.com) ──► YPAGE Next.js (127.0.0.1:3000)
-  │                                           └── 认证请求 ──► Tinyauth v5 ──► LLDAP
-  └── HTTPS ──► Nginx (app.domain-c.com)  ──► 自开发项目 (接入标准 OIDC)
+浏览器 ── HTTPS ──► Nginx ──► Next.js (发布宿主机 127.0.0.1:3000)
+                                 ├── 门户、登录与授权页面
+                                 └── 协议请求 ──► oidc-provider (容器内 127.0.0.1:3001)
+                                      两者共享 SQLite (/app/data/ypage.db)
 ```
 
 ### 跨主域名免密登录流转
 
 1. 用户访问 `https://home.domain-b.com`，`src/proxy.ts` 检测到无有效 `ypage_session` Cookie，302 跳转至 `/api/auth/login?next=/`。
 2. `/api/auth/login` 通过 `openid-client` 发起标准 **OIDC Authorization Code + PKCE (`S256`) + `state` + `nonce`** 流程，默认跳转到同域名的 `/authorize`。
-3. 用户在 YPASS 完成登录，浏览器获得 Issuer 域名的会话 Cookie。首次授权 YPAGE 后回跳 `/api/auth/callback`。
+3. 用户在 YPASS 完成登录，浏览器获得 Issuer 域名的会话 Cookie。YPAGE 自动获得自身客户端授权并回跳 `/api/auth/callback`。
 4. YPAGE 服务端换取 Token、校验 ID Token 并签发 `HttpOnly + Secure + SameSite=Lax` 的 `ypage_session` JWT Cookie，重定向回主页。
 5. 用户点击主页卡片跳转到其他主域名项目 `https://app.domain-c.com`。该项目发起 OIDC 登录时，浏览器会在跳转至 Issuer 时携带 YPASS 会话 Cookie。该项目首次接入时需确认授权，之后可静默回跳。
 
 ## 2. 全站强鉴权与安全策略
 
 - **页面路径**：`/`、`/admin`、`/oidc` 全部受 `src/proxy.ts` 与服务端 `getCurrentSession()` 双重保护，未登录一律 302 跳转至 OIDC 登录，不暴露任何卡片信息。
-- **初始化与缓存**：首次部署通过 `/setup` 和 `POST /api/setup` 创建唯一管理员。`GET /api/setup/status` 返回认证服务就绪状态。初始化完成后会在内存中缓存 `installation` 记录（启动域名迁移或写入时自动失效），避免每个请求重复查询 SQLite。
-- **账号管理**：`GET / POST /api/directory/users` 与 `PATCH / DELETE /api/directory/users/:username` 仅接受初始化管理员的会话，禁止删除系统内部绑定账号和初始化管理员本人。
-- **API 路径**：除初始化、就绪状态、`/api/health`、登录、回调和登出外，所有 `/api/*` 均通过中间件与路由层 `requireApiAuth()` 双重拦截，未登录返回 `401 Unauthorized`（前端统一自动跳转重新登录）。
-- **响应安全头**：`next.config.ts` 全局设置 `X-Frame-Options`、`X-Content-Type-Options`、`Referrer-Policy` 和 `Permissions-Policy`；`src/proxy.ts` 为 YPAGE 自身响应附加 `Content-Security-Policy`（不影响 Tinyauth 转发与 `/api/favicon` 的独立沙箱 CSP）。
+- **初始化与缓存**：首次部署通过 `/setup` 和 `POST /api/setup` 创建唯一管理员。`GET /api/setup/status` 返回认证服务就绪状态。初始化完成后会在内存中缓存 `installation` 记录（启动时修改公开域名或首次写入后失效），避免每个请求重复查询 SQLite。
+- **账号管理**：`GET / POST /api/directory/users` 与 `PATCH / DELETE /api/directory/users/:username` 仅接受初始化管理员的会话，初始化管理员账号受删除保护。重置密码或删除用户会撤销该用户的会话与授权。
+- **API 路径**：除初始化、就绪状态、`/api/health`、公开 OIDC 协议端点、登录、回调和登出外，所有 `/api/*` 均通过中间件与路由层 `requireApiAuth()` 双重拦截，未登录返回 `401 Unauthorized`（前端统一自动跳转重新登录）。
+- **响应安全头**：`next.config.ts` 全局设置 `X-Frame-Options`、`X-Content-Type-Options`、`Referrer-Policy` 和 `Permissions-Policy`；`src/proxy.ts` 为 YPAGE 自身响应附加 `Content-Security-Policy`，OIDC 协议端点和 `/api/favicon` 使用各自的响应头。
 - **本地开发便捷模式**：仅当 `NODE_ENV !== "production"` 且 `DEV_AUTH_BYPASS=true` 时允许跳过 OIDC 调试界面；生产环境会忽略该开关。
 
 ## 3. SQLite 数据模型 (`src/lib/db/index.ts`)
 
-数据文件默认挂载于 `/app/data/ypage.db`（开启 WAL 模式、外键约束与 `PRAGMA user_version = 2`）：
+数据文件默认挂载于 `/app/data/ypage.db`（开启 WAL 模式、外键约束与 `PRAGMA user_version = 4`）：
 
 - `groups`：导航分组（`id`, `name`, `description`, `icon`, `sort_order`, `created_at`, `updated_at`）
 - `apps`：项目卡片（`id`, `group_id`, `name`, `description`, `url`, `icon_type`, `icon_value`, `sso_enabled`, `health_check_enabled`, `health_check_url`, `open_in_new_tab`, `sort_order`, `created_at`, `updated_at`）
 - `settings`：站点全局配置键值对（`siteTitle`, `siteSubtitle`, `passBrandName`, `defaultTheme`, `showHealthStatus`, `healthCheckIntervalSec`）
 - `installation`：一体化托管模式的单例安装配置（`id = 1`, `site`, `issuer`, `owner`, `clientSecret`, `sessionSecret`, `ready`）
-- `directory_registrations`：LLDAP 用户创建状态记录（`username`, `active`），用于进程中断后的安全重试
+- `users`：用户标识、用户名、邮箱、scrypt 密码哈希、组与账号状态。
+- `oidc_clients`：客户端密钥、回调地址、认证方式及授权确认设置。
+- `oidc_payloads`：会话、交互、授权码、令牌及授权记录，定期清理过期条目。
+- `oidc_keys`：持久化 RS256 和 ES256 签名密钥，JWKS 端点只发布公钥。
 
 首次启动空库时会自动写入示例分组与卡片，便于开箱即用。
 
@@ -47,7 +49,7 @@ Browser
 | :--- | :--- | :--- |
 | `GET /api/health` | Docker 容器健康检查（探测 SQLite 连通性） | 公开 |
 | `POST /api/setup` | 首次网页初始化（校验本机来源或初始化口令） | 初始化窗口期 |
-| `GET /api/setup/status` | 查询 Tinyauth 就绪状态 | 公开 |
+| `GET /api/setup/status` | 查询是否已初始化 | 公开 |
 | `GET /api/auth/login` | 发起 OIDC PKCE 登录跳转 | 公开 |
 | `GET /api/auth/callback` | OIDC 回调换取 Token 并签发 Session Cookie | 公开 |
 | `GET / POST /api/auth/logout` | 清除本地 Session 并返回/跳转至 YPASS 登出 | 公开 |
@@ -65,8 +67,11 @@ Browser
 | `GET /api/meta?url=...` | 轻量服务端网页标题与描述识别（复用 SSRF 防护探测层） | 需登录 |
 | `GET /api/backup/export` | 导出完整 JSON 快照（分组、卡片、设置） | 需登录 |
 | `POST /api/backup/import` | Zod 校验后事务导入 JSON 备份（支持 `replace` / `merge` 模式） | 需登录 |
-| `GET / POST /api/directory/users` | 列出 / 创建 LLDAP 登录账号 | 仅初始化管理员 |
+| `GET / POST /api/directory/users` | 列出 / 创建登录账号 | 仅初始化管理员 |
 | `PATCH / DELETE /api/directory/users/:username` | 重置账号密码 / 删除非管理员账号 | 仅初始化管理员 |
+| `GET / POST /api/oidc/clients` | 列出 / 注册 OIDC 客户端 | 仅初始化管理员 |
+| `PUT / DELETE /api/oidc/clients/:id` | 更新 / 删除 OIDC 客户端 | 仅初始化管理员 |
+| `POST /api/oidc/clients/:id/secret` | 轮换客户端密钥并撤销现有授权 | 仅初始化管理员 |
 
 ## 5. API 请求与响应
 
@@ -77,6 +82,6 @@ Browser
 - `/api/dashboard` 返回 `{ user, settings, groups, oidc }`，每个分组内含 `apps`。`/api/auth/me` 返回 `{ user, oidc }`。公开 OIDC 信息包含品牌名、Issuer、Discovery URL 和 Scope。
 - `/api/status` 返回 `{ enabled, intervalSec, statuses }`。每条状态包含 `appId`、`status`、`httpStatus`、`latencyMs` 和 `checkedAt`。探测优先使用 `HEAD`，收到 `405` 或 `501` 时改用 `GET`。
 - 备份导出为 `{ version: 1, exportedAt, groups, apps, settings }`。导入请求为 `{ "mode": "replace", "backup": { ... } }`，请求体最大 5 MiB。`replace` 完整替换，`merge` 按 UUID 更新或新增记录并保留其他分组和卡片。
-- `GET /api/auth/logout` 清除 YPAGE 会话并跳转至 Tinyauth 的 `/logout` 确认页。`POST /api/auth/logout` 清除 YPAGE 会话并返回 `{ logoutUrl }`，供客户端导航至确认页。
+- `GET /api/auth/logout` 清除 YPAGE 会话并跳转至 YPASS 的 `/logout` 确认页。`POST /api/auth/logout` 清除 YPAGE 会话并返回 `{ logoutUrl }`，供客户端导航至确认页。
 
 健康探测、网页标题识别与 Favicon 请求默认只连接公网地址。通过 `PROBE_ALLOWED_PRIVATE_HOSTS` 可以允许指定的内网 `主机名[:端口]` 或 `IP[:端口]`，例如 `nas.lan:8080,10.0.0.5:3000`。跳转目标也会重新检查。Favicon 代理返回识别出的位图或内置 SVG。

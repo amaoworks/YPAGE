@@ -9,6 +9,7 @@ const securityHeaders = [
 
 const config: NextConfig = {
   output: "standalone",
+  serverExternalPackages: ["oidc-provider"],
   poweredByHeader: false,
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];

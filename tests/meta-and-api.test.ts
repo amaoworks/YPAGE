@@ -6,7 +6,7 @@ process.env.DEV_AUTH_BYPASS = "true";
 
 const { extractHtmlMeta } = await import("@/lib/meta");
 const { formatApiError } = await import("@/lib/client/api");
-const { assertCanDeleteAccount, passwordResetInput, usernameParam } = await import("@/lib/directory");
+const { deleteAccount, passwordResetInput, usernameParam } = await import("@/lib/directory");
 const healthRoute = await import("@/app/api/health/route");
 const dashboardRoute = await import("@/app/api/dashboard/route");
 const groupsRoute = await import("@/app/api/groups/route");
@@ -66,16 +66,13 @@ describe("HTML meta extraction", () => {
 });
 
 describe("directory user management guards", () => {
-  it("blocks deleting reserved or owner accounts and validates inputs", () => {
-    assert.throws(() => assertCanDeleteAccount("ypage-service", "admin"), /内部账号/);
-    assert.throws(() => assertCanDeleteAccount("ADMIN", "admin"), /管理员/);
-    assert.doesNotThrow(() => assertCanDeleteAccount("alice", "admin"));
+  it("blocks deleting the owner account and validates inputs", () => {
+    assert.throws(() => deleteAccount("ADMIN", "admin"), /管理员/);
 
     assert.equal(passwordResetInput.safeParse({ password: "short" }).success, false);
     assert.equal(passwordResetInput.safeParse({ password: "long-enough-password" }).success, true);
     assert.equal(usernameParam.safeParse("alice.01_test-user").success, true);
     assert.equal(usernameParam.safeParse("bad)(uid=*").success, false);
-    assert.equal(usernameParam.safeParse("ypage-service").success, false);
   });
 
   it("localizes API error payloads consistently", () => {

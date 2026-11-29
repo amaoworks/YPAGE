@@ -1,36 +1,24 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { Attribute, Change, Client } from "ldapts";
+import { randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
 import { z } from "zod";
-import { callbackPath } from "./config";
-import { getDb } from "./db/index";
+import { getDb, transaction } from "./db/index";
 import { ApiError } from "./http/api";
-import {
-  directoryBase,
-  installation,
-  invalidateInstallationCache,
-  isLocalHostname,
-  managed,
-  serviceAccount,
-} from "./installation";
-import { hasIssuerDomain, httpsOrigin, writePassConfig } from "./public-url";
+import { installation, invalidateInstallationCache, isLocalHostname, managed } from "./installation";
+import { hasIssuerDomain, httpsOrigin } from "./public-url";
 
-const username = z
+export const usernameParam = z
   .string()
   .trim()
   .toLowerCase()
-  .regex(/^[a-z0-9][a-z0-9._-]{0,62}$/, "用户名可使用小写字母、数字、点、横线或下划线")
-  .refine((value) => value !== serviceAccount, "此用户名已保留");
+  .regex(/^[a-z0-9][a-z0-9._-]{0,62}$/, "用户名可使用小写字母、数字、点、横线或下划线");
 
-export const usernameParam = username;
 export const passwordResetInput = z.object({
   password: z.string().min(8, "密码至少需要 8 个字符").max(256),
 });
 
-export const accountInput = z.object({
-  username,
-  password: z.string().min(8, "密码至少需要 8 个字符").max(256),
-  email: z.email().optional(),
+export const accountInput = passwordResetInput.extend({
+  username: usernameParam,
+  email: z.email().max(254).optional(),
 });
 
 export const setupInput = accountInput
@@ -48,10 +36,39 @@ export type DirectoryUser = {
   isOwner: boolean;
 };
 
+type User = { id: string; username: string; email: string | null; groups: string; password_hash: string };
+
+const derive = promisify(scrypt) as (
+  password: string, salt: Buffer, keylen: number, options: { N: number; r: number; p: number; maxmem: number },
+) => Promise<Buffer>;
+const scryptOptions = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+const dummySalt = randomBytes(16);
+const dummyHash = randomBytes(64);
+
+async function hashPassword(password: string) {
+  const salt = randomBytes(16);
+  const hash = await derive(password, salt, 64, scryptOptions);
+  return `scrypt:${salt.toString("hex")}:${hash.toString("hex")}`;
+}
+
+export function findUser(id: string): User | undefined {
+  return getDb().prepare("SELECT * FROM users WHERE id = ? AND disabled = 0").get(id) as User | undefined;
+}
+
+export async function authenticate(username: string, password: string) {
+  const db = getDb();
+  const user = db.prepare("SELECT * FROM users WHERE username = ? AND disabled = 0").get(username) as User | undefined;
+  const [, salt, hash] = user?.password_hash.split(":") ?? [];
+  const actual = await derive(password, salt ? Buffer.from(salt, "hex") : dummySalt, 64, scryptOptions);
+  const valid = timingSafeEqual(actual, hash ? Buffer.from(hash, "hex") : dummyHash);
+  if (valid && user && findUser(user.id)?.password_hash === user.password_hash) return user.id;
+}
+
 export function assertSetupAccess(request: Request, token?: string) {
   if (!managed || installation()?.ready) throw new ApiError(409, "setup_closed", "初始化入口已关闭");
-  const origin = request.headers.get("origin");
-  if (!origin || new URL(origin).host !== request.headers.get("host") || request.headers.get("sec-fetch-site") === "cross-site") {
+  const origin = URL.parse(request.headers.get("origin") ?? "");
+  if (!origin || !["http:", "https:"].includes(origin.protocol) || origin.host !== request.headers.get("host") ||
+      request.headers.get("sec-fetch-site") === "cross-site") {
     throw new ApiError(403, "bad_origin", "请从初始化页面提交");
   }
   const configured = process.env.YPAGE_SETUP_TOKEN;
@@ -61,193 +78,70 @@ export function assertSetupAccess(request: Request, token?: string) {
     if (expected.length === supplied.length && timingSafeEqual(expected, supplied)) return;
     throw new ApiError(403, "setup_token", "初始化口令不正确");
   }
-  if (!isLocalHostname(new URL(origin).hostname)) {
+  if (!isLocalHostname(origin.hostname)) {
     throw new ApiError(403, "setup_local", "请从服务器本机打开，或使用 SSH 端口转发访问 localhost");
   }
 }
 
-export function assertCanDeleteAccount(target: string, owner: string): void {
-  const normalized = target.trim().toLowerCase();
-  if (normalized === serviceAccount) {
-    throw new ApiError(400, "reserved_account", "不能删除系统内部账号");
-  }
-  if (normalized === owner.trim().toLowerCase()) {
-    throw new ApiError(400, "cannot_delete_owner", "不能删除初始化管理员账号");
-  }
+export function listAccounts(owner: string): DirectoryUser[] {
+  const rows = getDb().prepare("SELECT username, email FROM users ORDER BY username <> ?, username")
+    .all(owner) as Pick<User, "username" | "email">[];
+  return rows.map(({ username, email }) => ({ username, email: email ?? "", isOwner: username === owner }));
 }
 
-async function withDirectoryClient<T>(work: (client: Client, peopleDn: string) => Promise<T>): Promise<T> {
-  const client = new Client({ url: "ldap://lldap:3890", timeout: 6000, connectTimeout: 3000 });
-  const people = `ou=people,${directoryBase}`;
-  try {
-    await client.bind(`uid=${serviceAccount},${people}`, readFileSync("/run/directory/password", "utf8").trim());
-    return await work(client, people);
-  } finally {
-    await client.unbind().catch(() => {});
-  }
+function insertUser(input: z.infer<typeof accountInput>, passwordHash: string) {
+  const result = getDb().prepare(`
+    INSERT INTO users (id, username, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (username) DO NOTHING
+  `).run(randomUUID(), input.username, input.email ?? null, passwordHash, new Date().toISOString());
+  if (!result.changes) throw new ApiError(409, "exists", "用户名已存在");
 }
 
-function firstString(value: unknown): string {
-  if (typeof value === "string") return value;
-  if (Array.isArray(value) && typeof value[0] === "string") return value[0];
-  return "";
+export async function addAccount(input: z.infer<typeof accountInput>) {
+  insertUser(input, await hashPassword(input.password));
 }
 
-// One portal process serves the Compose deployment. Persist unfinished LDAP adds so a retry
-// after a process exit can finish setting the password without taking over an existing user.
-const runtime = globalThis as typeof globalThis & { directoryOperations?: Set<string> };
-const running = (runtime.directoryOperations ??= new Set<string>());
-
-export async function listAccounts(owner: string): Promise<DirectoryUser[]> {
-  try {
-    return await withDirectoryClient(async (client, people) => {
-      const { searchEntries } = await client.search(people, {
-        scope: "one",
-        filter: `(&(objectClass=person)(!(uid=${serviceAccount})))`,
-        attributes: ["uid", "mail"],
-      });
-      const ownerLower = owner.toLowerCase();
-      return searchEntries
-        .map((entry) => {
-          const uid = firstString(entry.uid).trim();
-          const email = firstString(entry.mail).trim();
-          return {
-            username: uid,
-            email,
-            isOwner: uid.toLowerCase() === ownerLower,
-          };
-        })
-        .filter((entry) => entry.username && entry.username.toLowerCase() !== serviceAccount)
-        .sort((left, right) => {
-          if (left.isOwner !== right.isOwner) return left.isOwner ? -1 : 1;
-          return left.username.localeCompare(right.username);
-        });
-    });
-  } catch (err) {
-    if (err instanceof ApiError) throw err;
-    throw new ApiError(503, "directory_error", "无法读取用户目录，请确认 LLDAP 服务已就绪");
-  }
-}
-
-export async function addAccount(input: z.infer<typeof accountInput>, issuer: string, first = false) {
-  const db = getDb();
-  const name = input.username;
-  if (running.has(name)) throw new ApiError(409, "busy", "该账号正在创建");
-  running.add(name);
-  try {
-    const registration = db.prepare("SELECT active FROM directory_registrations WHERE username = ?").get(name);
-    if (registration?.active) {
-      if (first) return;
-      throw new ApiError(409, "exists", "用户名已存在");
-    }
-    await withDirectoryClient(async (client, people) => {
-      const { searchEntries } = await client.search(people, {
-        scope: "one",
-        filter: `(uid=${name})`,
-        attributes: ["uid"],
-      });
-      if (!registration && searchEntries.length) throw new ApiError(409, "exists", "用户名已存在");
-      db.prepare("INSERT OR IGNORE INTO directory_registrations (username) VALUES (?)").run(name);
-      const dn = `uid=${name},${people}`;
-      if (!searchEntries.length) {
-        await client.add(dn, {
-          cn: name,
-          mail: input.email ?? `${name}@${new URL(issuer).hostname}`,
-          objectClass: "inetOrgPerson",
-        });
-      }
-      await client.modify(
-        dn,
-        new Change({ operation: "replace", modification: new Attribute({ type: "userPassword", values: [input.password] }) }),
-      );
-      db.prepare("UPDATE directory_registrations SET active = 1 WHERE username = ?").run(name);
-    });
-  } catch (err) {
-    if (err instanceof ApiError) throw err;
-    throw new ApiError(503, "directory_error", "用户目录未完成写入，请确认邮箱未被占用后重试");
-  } finally {
-    running.delete(name);
-  }
+function revokeAccount(id: string) {
+  getDb().prepare(`
+    DELETE FROM oidc_payloads WHERE account_id = ? OR grant_id IN
+      (SELECT id FROM oidc_payloads WHERE type = 'Grant' AND account_id = ?)
+  `).run(id, id);
 }
 
 export async function resetAccountPassword(target: string, password: string): Promise<string> {
   const name = usernameParam.parse(target);
-  try {
-    await withDirectoryClient(async (client, people) => {
-      const { searchEntries } = await client.search(people, {
-        scope: "one",
-        filter: `(uid=${name})`,
-        attributes: ["uid"],
-      });
-      if (!searchEntries.length) throw new ApiError(404, "not_found", "用户不存在");
-      const dn = `uid=${name},${people}`;
-      await client.modify(
-        dn,
-        new Change({ operation: "replace", modification: new Attribute({ type: "userPassword", values: [password] }) }),
-      );
-      getDb().prepare("UPDATE directory_registrations SET active = 1 WHERE username = ?").run(name);
-    });
-    return name;
-  } catch (err) {
-    if (err instanceof ApiError) throw err;
-    throw new ApiError(503, "directory_error", "重置密码失败，请稍后重试");
-  }
+  const db = getDb();
+  const user = db.prepare("SELECT id FROM users WHERE username = ?").get(name) as Pick<User, "id"> | undefined;
+  if (!user) throw new ApiError(404, "not_found", "用户不存在");
+  const passwordHash = await hashPassword(password);
+  transaction(db, () => {
+    if (!db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(passwordHash, user.id).changes) {
+      throw new ApiError(404, "not_found", "用户不存在");
+    }
+    revokeAccount(user.id);
+  });
+  return name;
 }
 
-export async function deleteAccount(target: string, owner: string): Promise<void> {
+export function deleteAccount(target: string, owner: string): void {
   const name = usernameParam.parse(target);
-  assertCanDeleteAccount(name, owner);
-  try {
-    await withDirectoryClient(async (client, people) => {
-      const { searchEntries } = await client.search(people, {
-        scope: "one",
-        filter: `(uid=${name})`,
-        attributes: ["uid"],
-      });
-      if (!searchEntries.length) throw new ApiError(404, "not_found", "用户不存在");
-      await client.del(`uid=${name},${people}`);
-      getDb().prepare("DELETE FROM directory_registrations WHERE username = ?").run(name);
-    });
-  } catch (err) {
-    if (err instanceof ApiError) throw err;
-    throw new ApiError(503, "directory_error", "删除用户失败，请稍后重试");
-  }
+  if (name === owner) throw new ApiError(400, "cannot_delete_owner", "不能删除初始化管理员账号");
+  const db = getDb();
+  transaction(db, () => {
+    const user = db.prepare("DELETE FROM users WHERE username = ? RETURNING id").get(name) as Pick<User, "id"> | undefined;
+    if (!user) throw new ApiError(404, "not_found", "用户不存在");
+    revokeAccount(user.id);
+  });
 }
 
 export async function initialize(input: z.infer<typeof setupInput>) {
+  const passwordHash = await hashPassword(input.password);
   const db = getDb();
-  db.prepare("INSERT OR IGNORE INTO installation (id, site, issuer, owner, clientSecret, sessionSecret) VALUES (1, ?, ?, ?, ?, ?)")
-    .run(input.site, input.issuer, input.username, randomBytes(32).toString("hex"), randomBytes(32).toString("hex"));
-  const saved = installation()!;
-  if (saved.ready || saved.site !== input.site || saved.issuer !== input.issuer || saved.owner !== input.username) {
-    throw new ApiError(409, "setup_conflict", "已有初始化记录，请使用首次提交的地址和管理员账号");
-  }
-  await addAccount(input, saved.issuer, true);
-  const config = {
-    appUrl: saved.issuer,
-    labelProvider: "none",
-    analytics: { enabled: false },
-    ui: { title: "YPASS" },
-    auth: { secureCookie: saved.issuer.startsWith("https:"), subdomainsEnabled: false },
-    ldap: {
-      address: "ldap://lldap:3890",
-      baseDn: directoryBase,
-      bindDn: `uid=${serviceAccount},ou=people,${directoryBase}`,
-      bindPasswordFile: "/run/directory/password",
-      searchFilter: `(&(uid=%s)(!(uid=${serviceAccount})))`,
-    },
-    oidc: {
-      clients: {
-        ypage: {
-          name: "YPAGE",
-          clientId: "ypage",
-          clientSecret: saved.clientSecret,
-          trustedRedirectUris: [saved.site + callbackPath],
-        },
-      },
-    },
-  };
-  writePassConfig(JSON.stringify(config, null, 2));
-  db.prepare("UPDATE installation SET ready = 1 WHERE id = 1").run();
+  transaction(db, () => {
+    if (installation()?.ready) throw new ApiError(409, "setup_closed", "初始化入口已关闭");
+    insertUser(input, passwordHash);
+    db.prepare("INSERT INTO installation (id, site, issuer, owner, clientSecret, sessionSecret) VALUES (1, ?, ?, ?, ?, ?)")
+      .run(input.site, input.issuer, input.username, randomBytes(32).toString("hex"), randomBytes(32).toString("hex"));
+  });
   invalidateInstallationCache();
 }

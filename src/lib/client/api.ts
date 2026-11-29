@@ -63,6 +63,8 @@ const fieldLabels: Record<string, string> = {
   email: "邮箱",
   site: "站点地址",
   issuer: "认证地址",
+  redirectUris: "回调地址",
+  postLogoutRedirectUris: "登出后跳转地址",
   token: "初始化口令",
 };
 
@@ -75,7 +77,7 @@ export function formatApiError(payload: ErrorBody | null, fallback = "请求失�
   if (!err) return fallback;
   const detail = err.details?.find((item) => item.message);
   if (detail?.message) {
-    const rawKey = detail.path?.at(-1);
+    const rawKey = detail.path?.findLast((part) => typeof part === "string");
     const label = rawKey !== undefined ? fieldLabels[String(rawKey)] ?? String(rawKey) : "";
     if (hasChinese(detail.message)) {
       return label ? `${label}：${detail.message}` : detail.message;

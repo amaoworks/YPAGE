@@ -1,18 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
 import { NextRequest } from "next/server";
-import { parse } from "yaml";
 
 process.env.YPAGE_MANAGED = "true";
 process.env.YPAGE_DB_PATH = ":memory:";
 const { proxy } = await import("../src/proxy.ts");
-const { assertSetupAccess, accountInput, setupInput } = await import("../src/lib/directory.ts");
+const { assertSetupAccess, authenticate, initialize, listAccounts, setupInput } = await import("../src/lib/directory.ts");
 const { installation, invalidateInstallationCache, isDirectoryOwner } = await import("../src/lib/installation.ts");
 const { getDb } = await import("../src/lib/db/index.ts");
-const { migratePublicUrl } = await import("../src/lib/public-url.ts");
+const { applyConfiguredPublicUrl } = await import("../src/lib/public-url.ts");
 
 test("first visit reaches setup on the browser's host and port", async () => {
   const result = await proxy(new NextRequest("http://localhost:3000/", { headers: { host: "localhost:8190" } }));
@@ -20,26 +16,26 @@ test("first visit reaches setup on the browser's host and port", async () => {
   assert.equal(result.headers.get("Location"), "http://localhost:8190/setup");
 });
 
-test("setup requires HTTPS issuer and excludes the internal bind account", () => {
+test("setup requires an HTTPS issuer", () => {
   const input = { site: "https://home.example.org", issuer: "https://pass.example.org", username: "owner", password: "test-password" };
   assert.equal(setupInput.safeParse(input).success, true);
   assert.equal(setupInput.parse({ ...input, issuer: undefined }).issuer, input.site);
   assert.equal(setupInput.parse({ ...input, issuer: input.site }).issuer, input.site);
   assert.equal(setupInput.safeParse({ ...input, issuer: undefined, site: "bad-url" }).success, false);
   assert.equal(setupInput.safeParse({ ...input, issuer: "http://127.0.0.1:3001" }).success, false);
-  assert.equal(accountInput.safeParse({ ...input, username: "YPAGE-SERVICE" }).success, false);
 });
 
-test("a shared domain forwards only PASS paths and keeps portal APIs private", async () => {
+test("a shared domain forwards only protocol endpoints and keeps portal APIs private", async () => {
   const db = getDb();
   db.prepare("INSERT INTO installation VALUES (1, ?, ?, ?, ?, ?, 1)")
     .run("https://home.example.org", "https://home.example.org", "owner", "client-test", "session-test");
   try {
     const request = (path: string) => new NextRequest("https://home.example.org" + path, { headers: { host: "home.example.org" } });
-    for (const path of ["/.well-known/openid-configuration", "/oidc/authorize?ticket=abc", "/api/user/login", "/assets/main.js"]) {
-      assert.equal((await proxy(request(path))).headers.get("x-middleware-rewrite"), "http://tinyauth:3000" + path);
+    for (const path of ["/.well-known/openid-configuration", "/authorize?prompt=login", "/api/oidc/token", "/logout/confirm"]) {
+      assert.equal((await proxy(request(path))).headers.get("x-middleware-rewrite"), "http://127.0.0.1:3001" + path);
     }
     assert.equal((await proxy(request("/api/dashboard"))).status, 401);
+    assert.equal((await proxy(request("/api/oidc/clients"))).status, 401);
     assert.equal((await proxy(request("/oidc"))).headers.get("location"), "https://home.example.org/api/auth/login?next=%2Foidc");
   } finally {
     db.exec("DELETE FROM installation");
@@ -65,66 +61,67 @@ test("first owner claim is local or token-protected, then closes for everyone", 
   }
 });
 
-test("a one-time public URL updates both origins and the YPAGE callback", () => {
-  const folder = mkdtempSync(join(tmpdir(), "ypage-public-url-"));
-  const file = join(folder, "tinyauth.yaml");
+test("initialization atomically stores the owner with a password hash", async () => {
+  const db = getDb();
+  const input = setupInput.parse({
+    site: "https://home.example.org", username: "Owner", password: "test-password", email: "owner@example.org",
+  });
+  try {
+    const results = await Promise.allSettled([initialize(input), initialize(input)]);
+    assert.deepEqual(results.map((result) => result.status).sort(), ["fulfilled", "rejected"]);
+    assert.equal(installation()?.ready, 1);
+    assert.deepEqual(listAccounts("owner"), [{ username: "owner", email: "owner@example.org", isOwner: true }]);
+    const row = db.prepare("SELECT id, password_hash FROM users WHERE username = 'owner'").get()!;
+    assert.match(String(row.password_hash), /^scrypt:[a-f0-9]{32}:[a-f0-9]{128}$/);
+    assert.equal(await authenticate("owner", "wrong-password"), undefined);
+    assert.equal(await authenticate("owner", input.password), row.id);
+  } finally {
+    db.exec("DELETE FROM installation; DELETE FROM users;");
+  }
+});
+
+test("a configured public URL updates both origins and clears issuer sessions", () => {
   const db = getDb();
   db.prepare("INSERT INTO installation VALUES (1, ?, ?, ?, ?, ?, 1)")
     .run("https://old.example.org", "https://pass.example.org", "owner", "client-test", "session-test");
-  const original = `appUrl: https://pass.example.org
-oidc:
-  clients:
-    ypage:
-      clientSecret: client-test
-      trustedRedirectUris: [https://old.example.org/api/auth/callback, https://other.example.org/callback]
-    another:
-      clientSecret: another-secret
-      trustedRedirectUris: [https://other.example.org/login]
-`;
+  db.prepare("INSERT INTO oidc_payloads (type, id, payload) VALUES ('Session', 'old-session', '{}')").run();
   try {
     process.env.YPAGE_PUBLIC_URL = "http://new.example.org";
-    assert.throws(() => migratePublicUrl(file), /HTTPS/);
-    process.env.YPAGE_PUBLIC_URL = "https://new.example.org/";
-    writeFileSync(file, "oidc: {}\n");
-    assert.throws(() => migratePublicUrl(file), /callback/);
+    assert.throws(applyConfiguredPublicUrl, /HTTPS/);
     assert.equal(installation()?.site, "https://old.example.org");
 
-    writeFileSync(file, original);
-    migratePublicUrl(file);
+    process.env.YPAGE_PUBLIC_URL = "https://new.example.org/";
+    applyConfiguredPublicUrl();
     const saved = installation()!;
     assert.equal(saved.site, "https://new.example.org");
     assert.equal(saved.issuer, saved.site);
     assert.equal(saved.sessionSecret, "session-test");
     assert.equal(saved.clientSecret, "client-test");
     assert.equal(saved.owner, "owner");
-    const rewritten = readFileSync(file, "utf8");
-    const config = parse(rewritten);
-    assert.equal(config.appUrl, saved.site);
-    assert.equal(config.oidc.clients.ypage.clientSecret, "client-test");
-    assert.deepEqual(config.oidc.clients.ypage.trustedRedirectUris, [
-      saved.site + "/api/auth/callback", "https://other.example.org/callback",
-    ]);
-    assert.deepEqual(config.oidc.clients.another, parse(original).oidc.clients.another);
+    assert.equal(db.prepare("SELECT count(*) AS count FROM oidc_payloads").get()?.count, 0);
 
     delete process.env.YPAGE_PUBLIC_URL;
-    migratePublicUrl(file);
+    applyConfiguredPublicUrl();
     assert.equal(installation()?.site, saved.site);
-    assert.equal(readFileSync(file, "utf8"), rewritten);
   } finally {
     delete process.env.YPAGE_PUBLIC_URL;
-    db.exec("DELETE FROM installation");
-    rmSync(folder, { recursive: true, force: true });
+    db.exec("DELETE FROM installation; DELETE FROM oidc_payloads;");
   }
 });
 
-test("proxy attaches CSP to portal routes, skips Tinyauth rewrites, and routes separate issuer hosts", async () => {
+test("proxy attaches CSP to interactive pages and routes a separate issuer", async () => {
   const db = getDb();
   db.prepare("INSERT INTO installation VALUES (1, ?, ?, ?, ?, ?, 1)")
     .run("https://home.example.org", "https://pass.example.org", "owner", "client-test", "session-test");
   try {
-    const passResp = await proxy(new NextRequest("https://pass.example.org/custom-pass-page", { headers: { host: "pass.example.org" } }));
-    assert.equal(passResp.headers.get("x-middleware-rewrite"), "http://tinyauth:3000/custom-pass-page");
-    assert.equal(passResp.headers.get("content-security-policy"), null);
+    const issuerRequest = (path: string, method = "GET") => new NextRequest("https://pass.example.org" + path, {
+      method, headers: { host: "pass.example.org" },
+    });
+    const passResp = await proxy(issuerRequest("/.well-known/openid-configuration"));
+    assert.equal(passResp.headers.get("x-middleware-rewrite"), "http://127.0.0.1:3001/.well-known/openid-configuration");
+    const interaction = "/interaction/abcdefghijklmnopqrstuvwxyz";
+    assert.match((await proxy(issuerRequest(interaction))).headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
+    assert.equal((await proxy(issuerRequest(interaction, "POST"))).headers.get("x-middleware-rewrite"), "http://127.0.0.1:3001" + interaction);
 
     const healthResp = await proxy(new NextRequest("https://home.example.org/api/health", { headers: { host: "home.example.org" } }));
     assert.match(healthResp.headers.get("content-security-policy") ?? "", /default-src 'self'/);

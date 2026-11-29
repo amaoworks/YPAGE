@@ -11,6 +11,6 @@ export const GET = requireApiAuth(async (_request, user) => {
 export const POST = requireApiAuth(async (request, user) => {
   if (!isDirectoryOwner(user)) throw new ApiError(403, "forbidden", "只有初始化管理员可以添加账号");
   const input = accountInput.parse(await readJson(request));
-  await addAccount(input, installation()!.issuer);
+  await addAccount(input);
   return json({ username: input.username }, 201);
 });

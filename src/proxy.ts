@@ -3,6 +3,7 @@ import { getCurrentSession, sessionCookie } from "@/lib/auth/session";
 import { appOrigin } from "@/lib/config";
 import { unauthorized } from "@/lib/http/api";
 import { installation, managed } from "@/lib/installation";
+import { interactionPath, isOidcEndpoint, oidcInternalOrigin } from "@/lib/oidc/paths";
 
 const publicApi = new Set([
   "/api/health",
@@ -10,17 +11,6 @@ const publicApi = new Set([
   "/api/auth/callback",
   "/api/auth/logout",
 ]);
-
-// Tinyauth v5's browser routes, OIDC endpoints, and frontend assets.
-const passPaths = new Set([
-  "/authorize", "/oidc/authorize", "/login", "/logout", "/continue", "/totp",
-  "/forgot-password", "/unauthorized", "/error",
-  "/.well-known/openid-configuration", "/.well-known/jwks.json", "/.well-known/webfinger",
-  "/background.webp", "/favicon.ico", "/favicon.svg", "/favicon-96x96.png",
-  "/apple-touch-icon.png", "/site.webmanifest", "/web-app-manifest-192x192.png",
-  "/web-app-manifest-512x512.png",
-]);
-const passPrefixes = ["/api/oidc/", "/api/user/", "/api/context/", "/api/oauth/", "/assets/", "/resources/"];
 
 function buildCsp(): string {
   const scriptSrc =
@@ -53,15 +43,11 @@ export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   if (managed) {
     const setup = installation();
-    if (
-      setup?.ready &&
-      request.headers.get("host")?.toLowerCase() === new URL(setup.issuer).host &&
-      (setup.site !== setup.issuer || passPaths.has(pathname) || passPrefixes.some((prefix) => pathname.startsWith(prefix)))
-    ) {
-      const target = new URL("http://tinyauth:3000");
-      target.pathname = pathname;
-      target.search = search;
-      return NextResponse.rewrite(target);
+    if (setup?.ready && request.headers.get("host")?.toLowerCase() === new URL(setup.issuer).host) {
+      if (isOidcEndpoint(pathname) || (interactionPath.test(pathname) && request.method === "POST")) {
+        return NextResponse.rewrite(new URL(pathname + search, oidcInternalOrigin));
+      }
+      if (interactionPath.test(pathname)) return nextWithCsp(pathname);
     }
     if (pathname === "/setup" || pathname === "/api/setup" || pathname === "/api/setup/status") {
       return nextWithCsp(pathname);

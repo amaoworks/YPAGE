@@ -1,8 +1,6 @@
 import { getDb } from "./db/index";
 
 export const managed = process.env.YPAGE_MANAGED === "true";
-export const serviceAccount = "ypage-service";
-export const directoryBase = "dc=ypage,dc=internal";
 
 export type Installation = {
   site: string;

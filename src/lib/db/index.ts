@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { closeSync, mkdirSync, openSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { defaultSettings } from "./schema";
 
-const migration = `
+const schema = `
   CREATE TABLE groups (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -39,6 +39,67 @@ const migration = `
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   ) STRICT;
+
+  CREATE TABLE installation (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    site TEXT NOT NULL,
+    issuer TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    clientSecret TEXT NOT NULL,
+    sessionSecret TEXT NOT NULL,
+    ready INTEGER NOT NULL DEFAULT 1 CHECK (ready = 1)
+  ) STRICT;
+
+  CREATE TABLE users (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE,
+    email TEXT,
+    password_hash TEXT NOT NULL,
+    groups TEXT NOT NULL DEFAULT '[]',
+    disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1)),
+    created_at TEXT NOT NULL
+  ) STRICT;
+
+  CREATE TABLE oidc_clients (
+    client_id TEXT PRIMARY KEY,
+    client_secret TEXT NOT NULL,
+    name TEXT NOT NULL,
+    redirect_uris TEXT NOT NULL,
+    post_logout_redirect_uris TEXT NOT NULL,
+    token_endpoint_auth_method TEXT NOT NULL,
+    skip_consent INTEGER NOT NULL CHECK (skip_consent IN (0, 1)),
+    created_at TEXT NOT NULL
+  ) STRICT;
+
+  CREATE TABLE oidc_payloads (
+    type TEXT NOT NULL,
+    id TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    grant_id TEXT,
+    uid TEXT,
+    user_code TEXT,
+    client_id TEXT,
+    account_id TEXT,
+    portal_sid TEXT,
+    expires_at INTEGER,
+    consumed_at INTEGER,
+    PRIMARY KEY (type, id)
+  ) STRICT;
+
+  CREATE INDEX oidc_payload_grant ON oidc_payloads (grant_id);
+  CREATE INDEX oidc_payload_uid ON oidc_payloads (type, uid);
+  CREATE INDEX oidc_payload_user_code ON oidc_payloads (type, user_code);
+  CREATE INDEX oidc_payload_client ON oidc_payloads (client_id);
+  CREATE INDEX oidc_payload_account ON oidc_payloads (account_id);
+  CREATE INDEX oidc_payload_portal_sid ON oidc_payloads (portal_sid) WHERE portal_sid IS NOT NULL;
+  CREATE INDEX oidc_payload_expiry ON oidc_payloads (expires_at) WHERE expires_at IS NOT NULL;
+
+  CREATE TABLE oidc_keys (
+    kid TEXT PRIMARY KEY,
+    jwk TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    retired_at TEXT
+  ) STRICT;
 `;
 
 function seed(db: DatabaseSync): void {
@@ -60,35 +121,21 @@ const connection = globalThis as typeof globalThis & { ypageDb?: DatabaseSync };
 export function getDb(): DatabaseSync {
   if (connection.ypageDb) return connection.ypageDb;
   const path = process.env.YPAGE_DB_PATH || resolve("data", "ypage.db");
-  if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+  if (path !== ":memory:") {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    closeSync(openSync(/* turbopackIgnore: true */ path, "a", 0o600));
+  }
   const db = new DatabaseSync(path);
   try {
     db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     transaction(db, () => {
       const version = Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
       if (version === 0) {
-        db.exec(migration);
+        db.exec(schema);
         seed(db);
-      }
-      if (version === 0 || version === 1) {
-        db.exec(`
-          CREATE TABLE installation (
-            id INTEGER PRIMARY KEY CHECK (id = 1), site TEXT NOT NULL, issuer TEXT NOT NULL,
-            owner TEXT NOT NULL, clientSecret TEXT NOT NULL, sessionSecret TEXT NOT NULL,
-            ready INTEGER NOT NULL DEFAULT 0
-          ) STRICT;
-          CREATE TABLE directory_registrations (username TEXT PRIMARY KEY, active INTEGER NOT NULL DEFAULT 0) STRICT;
-          PRAGMA user_version = 2;
-        `);
-      }
-      if (version <= 2) {
-        db.prepare("UPDATE settings SET value = ? WHERE key = 'passBrandName' AND value = ?").run(
-          JSON.stringify("YPASS"),
-          JSON.stringify("YPAGE PASS"),
-        );
-        db.exec("PRAGMA user_version = 3");
-      } else if (version !== 3) {
-        throw new Error("Unsupported YPAGE database version");
+        db.exec("PRAGMA user_version = 4");
+      } else if (version !== 4) {
+        throw new Error("This version of YPAGE requires a fresh database");
       }
     });
     connection.ypageDb = db;

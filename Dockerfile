@@ -16,7 +16,7 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000 YPA
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build /app/src/app/fonts/OFL.txt ./licenses/geist/OFL.txt
-RUN mkdir -p /app/data /app/pass-config && chown node:node /app/data /app/pass-config
+RUN mkdir -p /app/data && chown node:node /app/data
 USER node
 
 EXPOSE 3000

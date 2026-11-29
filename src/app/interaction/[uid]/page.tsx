@@ -1,0 +1,72 @@
+import { headers } from "next/headers";
+import { notFound } from "next/navigation";
+import { Field } from "@/components/ui/field";
+import { getSettings } from "@/lib/db/store";
+import { installation } from "@/lib/installation";
+import { interactionPath, oidcInternalOrigin } from "@/lib/oidc/paths";
+import type { OidcInteraction } from "@/lib/portal-types";
+
+export const metadata = { title: "登录与授权", referrer: "no-referrer" as const };
+
+const permissions = new Map<string, string>(Object.entries({
+  openid: "确认你的账号身份",
+  profile: "读取用户名",
+  email: "读取邮箱",
+  groups: "读取所属用户组",
+  offline_access: "在离线时继续访问已授权的信息",
+  name: "读取显示名称",
+  preferred_username: "读取用户名",
+}));
+
+export default async function InteractionPage({ params, searchParams }: {
+  params: Promise<{ uid: string }>;
+  searchParams: Promise<{ error?: string }>;
+}) {
+  const [route, query, request] = await Promise.all([params, searchParams, headers()]);
+  const setup = installation();
+  const path = `/interaction/${route.uid}`;
+  if (!setup?.ready || request.get("host")?.toLowerCase() !== new URL(setup.issuer).host || !interactionPath.test(path)) notFound();
+  const response = await fetch(new URL(path, oidcInternalOrigin), {
+    headers: { cookie: request.get("cookie") ?? "" },
+    cache: "no-store",
+    signal: AbortSignal.timeout(4000),
+  });
+  const brand = getSettings().passBrandName;
+  if (response.status === 410) {
+    return <main className="setup-page"><section className="panel account-panel">
+      <h1>认证请求已过期</h1>
+      <p className="hint">请返回原应用，重新发起登录。</p>
+    </section></main>;
+  }
+  if (!response.ok) throw new Error("Failed to read the YPASS interaction");
+  const interaction: OidcInteraction = await response.json();
+  const login = interaction.prompt === "login";
+  const requestedPermissions = new Set([...interaction.scopes, ...interaction.claims].map((item) => permissions.get(item) ?? item));
+
+  return (
+    <main className="setup-page">
+      <section className="panel account-panel" aria-labelledby="interaction-title">
+        <h1 id="interaction-title">{login ? `登录 ${brand}` : "确认授权"}</h1>
+        <p className="hint">{login ? `登录后继续使用「${interaction.clientName}」` : `「${interaction.clientName}」请求以下权限`}</p>
+        <form className="account-form" method="post" action={path}>
+          {login ? <>
+            <Field label="用户名">
+              <input name="username" required maxLength={63} autoCapitalize="none" autoComplete="username" />
+            </Field>
+            <Field label="密码">
+              <input type="password" name="password" required maxLength={256} autoComplete="current-password" />
+            </Field>
+            {query.error === "credentials" ? <p className="form-error" role="alert">用户名或密码不正确。</p> : null}
+            {query.error === "rate_limit" ? <p className="form-error" role="alert">尝试次数过多，请稍后再试。</p> : null}
+          </> : (
+            <ul>{[...requestedPermissions].map((item) => <li key={item}>{item}</li>)}</ul>
+          )}
+          <div className="actions">
+            <button className="inv-btn" name="action" value={login ? "login" : "consent"}>{login ? "登录" : "同意授权"}</button>
+            <button className="text-btn" name="action" value="cancel" formNoValidate>取消</button>
+          </div>
+        </form>
+      </section>
+    </main>
+  );
+}

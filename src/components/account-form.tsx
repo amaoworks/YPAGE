@@ -6,14 +6,12 @@ import { Field } from "@/components/ui/field";
 
 type SetupProps = {
   site?: string;
-  issuer?: string;
-  owner?: string;
   fixedSite: boolean;
   token: boolean;
 };
 
 type StatusMessage = {
-  kind: "success" | "error" | "info";
+  kind: "success" | "error";
   text: string;
 };
 
@@ -29,7 +27,6 @@ export function AccountForm({
   const [site, setSite] = useState(setup?.site ?? "");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<StatusMessage | null>(null);
-  const [login, setLogin] = useState("");
 
   useEffect(() => {
     if (!setup) return;
@@ -48,17 +45,7 @@ export function AccountForm({
     try {
       if (setup) {
         const result = await apiSend<{ site: string }>("/api/setup", "POST", values);
-        form.reset();
-        setLogin(result.site);
-        setStatus({ kind: "info", text: "管理员已创建，正在等待 YPASS 启动…" });
-        for (let i = 0; i < 30; i += 1) {
-          if ((await apiSend<{ ready: boolean }>("/api/setup/status", "GET")).ready) {
-            window.location.assign(result.site);
-            return;
-          }
-          await new Promise((resolve) => window.setTimeout(resolve, 1000));
-        }
-        setStatus({ kind: "success", text: "初始化已保存。YPASS 就绪后即可登录。" });
+        window.location.assign(result.site);
       } else {
         const result = await apiSend<{ username: string }>("/api/directory/users", "POST", values);
         form.reset();
@@ -87,96 +74,74 @@ export function AccountForm({
           </div>
         </div>
       )}
-      {!login ? (
-        <form onSubmit={submit} className="account-form">
-          {setup ? (
-            <>
-              <Field label="YPAGE 站点地址">
-                <input
-                  name="site"
-                  type="url"
-                  required
-                  value={site}
-                  readOnly={setup.fixedSite}
-                  placeholder="https://home.example.com"
-                  onChange={(event) => setSite(event.target.value)}
-                />
-              </Field>
-              {!setup.fixedSite ? (
-                <details open={setup.issuer && setup.issuer !== setup.site ? true : undefined}>
-                  <summary>使用单独的认证域名</summary>
-                  <Field label="YPASS 地址（可选）">
-                    <input
-                      name="issuer"
-                      type="url"
-                      defaultValue={setup.issuer !== setup.site ? setup.issuer : undefined}
-                      placeholder="https://pass.example.com"
-                    />
-                  </Field>
-                </details>
-              ) : null}
-              {setup.token ? (
-                <Field label="初始化口令">
-                  <input type="password" name="token" required autoComplete="off" />
+      <form onSubmit={submit} className="account-form">
+        {setup ? (
+          <>
+            <Field label="YPAGE 站点地址">
+              <input
+                name="site"
+                type="url"
+                required
+                value={site}
+                readOnly={setup.fixedSite}
+                placeholder="https://home.example.com"
+                onChange={(event) => setSite(event.target.value)}
+              />
+            </Field>
+            {!setup.fixedSite ? (
+              <details>
+                <summary>使用单独的认证域名</summary>
+                <Field label="YPASS 地址（可选）">
+                  <input
+                    name="issuer"
+                    type="url"
+                    placeholder="https://pass.example.com"
+                  />
                 </Field>
-              ) : null}
-            </>
-          ) : null}
-          <Field label={setup ? "管理员用户名" : "用户名"} hint="支持小写字母、数字、点、横线或下划线。">
-            <input
-              name="username"
-              required
-              maxLength={63}
-              defaultValue={setup?.owner}
-              autoCapitalize="none"
-              autoComplete="off"
-              placeholder="alice"
-            />
-          </Field>
-          <Field label="密码" hint="至少 8 个字符。">
-            <input
-              name="password"
-              type="password"
-              required
-              minLength={8}
-              maxLength={256}
-              autoComplete="new-password"
-            />
-          </Field>
-          <Field label="邮箱（可选）">
-            <input name="email" type="email" autoComplete="off" placeholder="alice@example.com" />
-          </Field>
-          {status ? (
-            <p
-              role="status"
-              className={
-                status.kind === "error"
-                  ? "form-error"
-                  : status.kind === "success"
-                    ? "form-success"
-                    : "hint"
-              }
-            >
-              {status.text}
-            </p>
-          ) : null}
-          <button type="submit" className="inv-btn" disabled={busy}>
-            {busy ? "正在保存…" : setup ? "完成初始化" : "创建账号"}
-          </button>
-        </form>
-      ) : (
-        <>
-          {status ? (
-            <p
-              role="status"
-              className={status.kind === "error" ? "form-error" : "form-success"}
-            >
-              {status.text}
-            </p>
-          ) : null}
-          <a className="text-btn" href={login}>进入 YPAGE</a>
-        </>
-      )}
+              </details>
+            ) : null}
+            {setup.token ? (
+              <Field label="初始化口令">
+                <input type="password" name="token" required autoComplete="off" />
+              </Field>
+            ) : null}
+          </>
+        ) : null}
+        <Field label={setup ? "管理员用户名" : "用户名"} hint="支持小写字母、数字、点、横线或下划线。">
+          <input
+            name="username"
+            required
+            maxLength={63}
+            autoCapitalize="none"
+            autoComplete="off"
+            placeholder="alice"
+          />
+        </Field>
+        <Field label="密码" hint="至少 8 个字符。">
+          <input
+            name="password"
+            type="password"
+            required
+            minLength={8}
+            maxLength={256}
+            autoComplete="new-password"
+          />
+        </Field>
+        <Field label="邮箱（可选）">
+          <input name="email" type="email" autoComplete="off" placeholder="alice@example.com" />
+        </Field>
+        {status ? (
+          <p
+            role="status"
+            className={status.kind === "error" ? "form-error" : "form-success"}
+          >
+            {status.text}
+          </p>
+        ) : null}
+        <button type="submit" className="inv-btn" disabled={busy}>
+          {busy ? "正在保存…" : setup ? "完成初始化" : "创建账号"}
+        </button>
+      </form>
     </>
   );
 
