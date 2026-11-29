@@ -1,6 +1,9 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
+  type Dispatch, type ReactNode, type SetStateAction,
+} from "react";
 import type { App } from "@/lib/db/schema";
 import { apiSend } from "@/lib/client/api";
 import type { PortalGroup } from "@/lib/portal-types";
@@ -26,10 +29,11 @@ type CatalogEditorApi = {
 };
 
 type PendingDelete = {
-  key: string;
   endpoint: string;
   timer: number;
 };
+
+export type CatalogRemoval = (groups: PortalGroup[]) => PortalGroup[];
 
 const CatalogEditorContext = createContext<CatalogEditorApi | null>(null);
 
@@ -39,8 +43,12 @@ export function useCatalogEditor(): CatalogEditorApi {
   return value;
 }
 
-export function CatalogEditorProvider({ children }: { children: ReactNode }) {
-  const { data, setData, refresh, notify } = usePortal();
+export function CatalogEditorProvider({ children, setPendingRemovals, commitRemoval }: {
+  children: ReactNode;
+  setPendingRemovals: Dispatch<SetStateAction<CatalogRemoval[]>>;
+  commitRemoval: (remove: CatalogRemoval) => void;
+}) {
+  const { data, refresh, notify } = usePortal();
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const pendingDeletes = useRef<Map<string, PendingDelete>>(new Map());
@@ -61,17 +69,23 @@ export function CatalogEditorProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const scheduleUndoDelete = useCallback(
-    (key: string, endpoint: string, label: string, removeFromGroups: (groups: PortalGroup[]) => PortalGroup[]) => {
-      const snapshot = data.groups;
-      setData((current) => ({ ...current, groups: removeFromGroups(current.groups) }));
-      const timer = window.setTimeout(() => {
+    (key: string, endpoint: string, label: string, removeFromGroups: CatalogRemoval) => {
+      if (pendingDeletes.current.has(key)) return;
+      setPendingRemovals((current) => [...current, removeFromGroups]);
+      const unhide = () => setPendingRemovals((current) => current.filter((remove) => remove !== removeFromGroups));
+      const timer = window.setTimeout(async () => {
         pendingDeletes.current.delete(key);
-        void apiSend(endpoint, "DELETE").catch(async (error) => {
+        try {
+          await apiSend(endpoint, "DELETE");
+          commitRemoval(removeFromGroups);
+        } catch (error) {
           notify(error instanceof Error ? error.message : "删除失败", { tone: "error" });
           await refresh().catch(() => undefined);
-        });
+        } finally {
+          unhide();
+        }
       }, 5000);
-      pendingDeletes.current.set(key, { key, endpoint, timer });
+      pendingDeletes.current.set(key, { endpoint, timer });
       notify(`已删除「${label}」`, {
         duration: 5000,
         action: {
@@ -81,13 +95,13 @@ export function CatalogEditorProvider({ children }: { children: ReactNode }) {
             if (!entry) return;
             window.clearTimeout(entry.timer);
             pendingDeletes.current.delete(key);
-            setData((current) => ({ ...current, groups: snapshot }));
+            unhide();
             notify(`已恢复「${label}」`);
           },
         },
       });
     },
-    [data.groups, notify, refresh, setData],
+    [commitRemoval, notify, refresh, setPendingRemovals],
   );
 
   const deleteGroup = useCallback(

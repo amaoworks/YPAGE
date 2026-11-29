@@ -16,7 +16,7 @@ import type { PortalData, Probe, StatusPayload, StatusPhase } from "@/lib/portal
 import { searchApps, stepIndex, type SearchHit } from "@/lib/search";
 import { displayName } from "@/lib/view";
 import { AppIcon } from "@/components/app-icon";
-import { CatalogEditorProvider, useCatalogEditor } from "@/components/catalog-editors";
+import { CatalogEditorProvider, useCatalogEditor, type CatalogRemoval } from "@/components/catalog-editors";
 import { PortalContext, usePortal, type NotifyOptions } from "@/components/portal-context";
 import { Modal } from "@/components/ui/modal";
 import { ThemeToggle, type ThemeMode } from "@/components/theme-toggle";
@@ -61,7 +61,14 @@ export function Shell({
   children: ReactNode;
 }) {
   const pathname = usePathname();
-  const [data, setData] = useState(initial);
+  const [catalog, setData] = useState(initial);
+  const [pendingRemovals, setPendingRemovals] = useState<CatalogRemoval[]>([]);
+  const data = useMemo(() => {
+    if (!pendingRemovals.length) return catalog;
+    const groups = pendingRemovals.reduce((visible, remove) => remove(visible), catalog.groups);
+    return { ...catalog, groups };
+  }, [catalog, pendingRemovals]);
+  const catalogRevision = useRef(0);
   const [statuses, setStatuses] = useState<Map<string, Probe>>(() => new Map());
   const [statusPhase, setStatusPhase] = useState<StatusPhase>(initial.settings.showHealthStatus ? "loading" : "off");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -114,8 +121,19 @@ export function Shell({
     toastTimers.current.set(id, timer);
   }, []);
 
+  const commitRemoval = useCallback((remove: CatalogRemoval) => {
+    catalogRevision.current += 1;
+    setData((current) => ({ ...current, groups: remove(current.groups) }));
+  }, []);
+
   const refresh = useCallback(async () => {
-    const next = await apiSend<PortalData>("/api/dashboard", "GET");
+    // A delete may have committed after the server read the dashboard.
+    let revision: number;
+    let next: PortalData;
+    do {
+      revision = catalogRevision.current;
+      next = await apiSend<PortalData>("/api/dashboard", "GET");
+    } while (revision !== catalogRevision.current);
     setData(next);
   }, []);
 
@@ -249,7 +267,7 @@ export function Shell({
 
   return (
     <PortalContext.Provider value={value}>
-      <CatalogEditorProvider>
+      <CatalogEditorProvider setPendingRemovals={setPendingRemovals} commitRemoval={commitRemoval}>
       <div className="shell">
         <header className="nav" ref={mobileMenuRef}>
           <Link href="/" className="brand">
