@@ -60,7 +60,7 @@ export function makeSessionUser(claims: Record<string, unknown>) {
   const username = displayClaim(claims.preferred_username, 160);
   return userSchema.parse({
     sub: claims.sub,
-    name: displayClaim(claims.name, 160) ?? username ?? "YPAGE PASS",
+    name: displayClaim(claims.name, 160) ?? username ?? "YPASS",
     username,
     email: displayClaim(claims.email, 254),
   });

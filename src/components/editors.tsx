@@ -6,10 +6,11 @@ import { apiSend } from "@/lib/client/api";
 import type { PortalGroup } from "@/lib/portal-types";
 import { isHttpUrl, toIconName } from "@/lib/view";
 import { AppIcon, isKnownLucideIcon } from "@/components/app-icon";
+import { ConnectSnippet } from "@/components/connect-snippet";
 import { Field } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { Switch } from "@/components/ui/switch";
-import { usePortal } from "@/components/shell";
+import { usePortal } from "@/components/portal-context";
 
 export function GroupEditor({
   group,
@@ -141,21 +142,23 @@ export function AppEditor({
   app,
   groupId,
   groups,
+  initialUrl,
   onClose,
   onDelete,
 }: {
   app: App | null;
   groupId: string;
   groups: PortalGroup[];
+  initialUrl?: string;
   onClose: () => void;
   onDelete: (app: App) => void;
 }) {
-  const { refresh, notify } = usePortal();
+  const { data, refresh, notify } = usePortal();
   const [initial] = useState(() => ({
     groupId: app?.groupId ?? groupId,
     name: app?.name ?? "",
     description: app?.description ?? "",
-    url: app?.url ?? "https://",
+    url: app?.url ?? initialUrl ?? "https://",
     iconType: (app?.iconType ?? "favicon") as App["iconType"],
     iconValue: app?.iconValue ?? "",
     ssoEnabled: app?.ssoEnabled ?? false,
@@ -172,6 +175,32 @@ export function AppEditor({
   const [debouncedIconValue, setDebouncedIconValue] = useState(draft.iconValue);
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
+
+  useEffect(() => {
+    if (app) return;
+    const target = (initialUrl ?? "").trim();
+    if (!isHttpUrl(target)) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const meta = await apiSend<{ title: string; description: string }>(
+          `/api/meta?url=${encodeURIComponent(target)}`,
+          "GET",
+        );
+        if (cancelled || (!meta.title && !meta.description)) return;
+        setDraft((current) => ({
+          ...current,
+          name: current.name.trim() ? current.name : meta.title || current.name,
+          description: current.description.trim() ? current.description : meta.description || current.description,
+        }));
+      } catch {
+        // The address is still usable if the title cannot be read.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [app, initialUrl]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -370,9 +399,19 @@ export function AppEditor({
             <Switch checked={draft.openInNewTab} label="新窗口打开" onChange={(checked) => update("openInNewTab", checked)} />
           </label>
           <label className="switch-row">
-            <span>SSO / OIDC</span>
-            <Switch checked={draft.ssoEnabled} label="使用 YPAGE PASS" onChange={(checked) => update("ssoEnabled", checked)} />
+            <span>使用 {data.oidc.brandName}</span>
+            <Switch checked={draft.ssoEnabled} label={`使用 ${data.oidc.brandName}`} onChange={(checked) => update("ssoEnabled", checked)} />
           </label>
+          {draft.ssoEnabled ? (
+            <ConnectSnippet
+              oidc={data.oidc}
+              name={draft.name}
+              url={draft.url}
+              alreadyRegistered={Boolean(app?.ssoEnabled)}
+              showGuideLink
+              appId={app?.id}
+            />
+          ) : null}
           <label className="switch-row">
             <span>健康检查</span>
             <Switch checked={draft.healthCheckEnabled} label="健康检查" onChange={(checked) => update("healthCheckEnabled", checked)} />

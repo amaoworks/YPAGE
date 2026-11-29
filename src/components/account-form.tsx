@@ -50,7 +50,7 @@ export function AccountForm({
         const result = await apiSend<{ site: string }>("/api/setup", "POST", values);
         form.reset();
         setLogin(result.site);
-        setStatus({ kind: "info", text: "管理员已创建，正在等待 YPAGE PASS 启动…" });
+        setStatus({ kind: "info", text: "管理员已创建，正在等待 YPASS 启动…" });
         for (let i = 0; i < 30; i += 1) {
           if ((await apiSend<{ ready: boolean }>("/api/setup/status", "GET")).ready) {
             window.location.assign(result.site);
@@ -58,7 +58,7 @@ export function AccountForm({
           }
           await new Promise((resolve) => window.setTimeout(resolve, 1000));
         }
-        setStatus({ kind: "success", text: "初始化已保存。YPAGE PASS 就绪后即可登录。" });
+        setStatus({ kind: "success", text: "初始化已保存。YPASS 就绪后即可登录。" });
       } else {
         const result = await apiSend<{ username: string }>("/api/directory/users", "POST", values);
         form.reset();
@@ -83,7 +83,7 @@ export function AccountForm({
         <div className="settings-head">
           <div>
             <h2>添加登录用户</h2>
-            <p className="kicker">新用户可立即登录 YPAGE 及已接入 YPAGE PASS 的其他应用</p>
+            <p className="kicker">新用户可立即登录 YPAGE 及已接入 YPASS 的其他应用</p>
           </div>
         </div>
       )}
@@ -105,7 +105,7 @@ export function AccountForm({
               {!setup.fixedSite ? (
                 <details open={setup.issuer && setup.issuer !== setup.site ? true : undefined}>
                   <summary>使用单独的认证域名</summary>
-                  <Field label="YPAGE PASS 地址（可选）">
+                  <Field label="YPASS 地址（可选）">
                     <input
                       name="issuer"
                       type="url"

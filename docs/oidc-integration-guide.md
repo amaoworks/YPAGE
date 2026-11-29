@@ -1,6 +1,6 @@
-# 自开发项目接入 YPAGE PASS (Tinyauth OIDC) 指南
+# 自开发项目接入 YPASS (Tinyauth OIDC) 指南
 
-无论你的自开发项目部署在哪个主域名下（例如 `app.domain-c.com`），只需 2 步即可实现「使用 YPAGE PASS 登录」以及从 YPAGE 主页点击免密直达。
+无论你的自开发项目部署在哪个主域名下（例如 `app.domain-c.com`），只需 2 步即可实现「使用 YPASS 登录」以及从 YPAGE 主页点击免密直达。登录 YPAGE 后，同样的步骤和可复制凭据在 `/oidc` 页面。
 
 ---
 
@@ -21,7 +21,7 @@ oidc:
         - "https://app.domain-c.com/api/auth/callback"
 ```
 
-将实际回调地址逐条登记在 `trustedRedirectUris` 中。用户已有 YPAGE PASS 登录会话时无需再次输入密码。Tinyauth v5.2 会在该客户端首次申请权限或扩大权限时显示授权确认页，之后会复用已保存的授权。
+将实际回调地址逐条登记在 `trustedRedirectUris` 中。用户已有 YPASS 登录会话时无需再次输入密码。Tinyauth v5.2 会在该客户端首次申请权限或扩大权限时显示授权确认页，之后会复用已保存的授权。
 
 注册新网站后重启 Tinyauth 以加载客户端配置。日常在后台新增登录用户会立即生效。
 
@@ -61,7 +61,7 @@ const config = await client.discovery(
 ```ts
 {
   id: "ypage-pass",
-  name: "YPAGE PASS",
+  name: "YPASS",
   type: "oidc",
   issuer: process.env.OIDC_ISSUER,
   clientId: process.env.OIDC_CLIENT_ID,
@@ -92,4 +92,4 @@ oauth.register(
 - `--client-secret=<clientSecret>`
 - `--redirect-url=https://tool.domain-d.com/oauth2/callback`
 
-首次确认授权后，oauth2-proxy 客户端同样可复用 YPAGE PASS 的登录会话。
+首次确认授权后，oauth2-proxy 客户端同样可复用 YPASS 的登录会话。

@@ -20,7 +20,7 @@ export function UsersPanel({
 }: {
   onRequestConfirm: (next: ConfirmState) => void;
 }) {
-  const { notify } = usePortal();
+  const { data, notify } = usePortal();
   const [users, setUsers] = useState<DirectoryUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -69,7 +69,7 @@ export function UsersPanel({
   function askDeleteUser(user: DirectoryUser) {
     onRequestConfirm({
       title: "删除用户",
-      body: `确定删除账号「${user.username}」？删除后该账号将无法继续登录 YPAGE 及接入 YPAGE PASS 的应用。`,
+      body: `确定删除账号「${user.username}」？删除后该账号将无法继续登录 YPAGE 及接入 ${data.oidc.brandName} 的应用。`,
       label: "删除账号",
       danger: true,
       run: async () => {
@@ -86,7 +86,7 @@ export function UsersPanel({
         <div className="settings-head">
           <div>
             <h2>已有账号</h2>
-            <p className="kicker">管理 YPAGE PASS 目录中的登录账号，可重置密码或移除成员</p>
+            <p className="kicker">管理 {data.oidc.brandName} 目录中的登录账号，可重置密码或移除成员</p>
           </div>
           <button type="button" className="text-btn" disabled={loading} onClick={() => void loadUsers()}>
             <RefreshCw size={13} strokeWidth={1.8} />

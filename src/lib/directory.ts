@@ -227,7 +227,7 @@ export async function initialize(input: z.infer<typeof setupInput>) {
     appUrl: saved.issuer,
     labelProvider: "none",
     analytics: { enabled: false },
-    ui: { title: "YPAGE PASS" },
+    ui: { title: "YPASS" },
     auth: { secureCookie: saved.issuer.startsWith("https:"), subdomainsEnabled: false },
     ldap: {
       address: "ldap://lldap:3890",

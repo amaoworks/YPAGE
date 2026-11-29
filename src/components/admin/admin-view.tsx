@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import type { App } from "@/lib/db/schema";
 import { apiSend } from "@/lib/client/api";
 import type { PortalGroup } from "@/lib/portal-types";
-import { AppEditor, GroupEditor } from "@/components/editors";
-import { usePortal } from "@/components/shell";
+import { useCatalogEditor } from "@/components/catalog-editors";
+import { usePortal } from "@/components/portal-context";
 import { BackupPanel } from "./backup-panel";
 import { ConfirmDialog, type ConfirmState } from "./confirm-dialog";
 import { GroupBlock } from "./group-block";
@@ -15,12 +15,6 @@ import { UsersPanel } from "./users-panel";
 
 export type AdminTab = "catalog" | "settings" | "users" | "backup";
 
-type PendingDelete = {
-  key: string;
-  endpoint: string;
-  timer: number;
-};
-
 export function AdminView({
   isOwner = false,
   initialTab = "catalog",
@@ -29,6 +23,7 @@ export function AdminView({
   initialTab?: AdminTab;
 }) {
   const { data, setData, refresh, notify, statuses } = usePortal();
+  const { openGroupEditor, openAppEditor, deleteGroup, deleteApp } = useCatalogEditor();
   const tabs: { id: AdminTab; label: string }[] = [
     { id: "catalog", label: "导航内容" },
     { id: "settings", label: "站点设置" },
@@ -40,12 +35,8 @@ export function AdminView({
     tabs.some((item) => item.id === value) ? (value as AdminTab) : "catalog";
 
   const [activeTab, setActiveTab] = useState<AdminTab>(() => validTab(initialTab));
-  const [editor, setEditor] = useState<
-    { type: "group"; group: PortalGroup | null } | { type: "app"; app: App | null; groupId: string } | null
-  >(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
-  const pendingDeletes = useRef<Map<string, PendingDelete>>(new Map());
   const dnd = useDragReorder();
 
   useEffect(() => {
@@ -56,21 +47,6 @@ export function AdminView({
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   });
-
-  useEffect(() => {
-    const flushAll = () => {
-      for (const entry of pendingDeletes.current.values()) {
-        window.clearTimeout(entry.timer);
-        void fetch(entry.endpoint, { method: "DELETE", keepalive: true }).catch(() => undefined);
-      }
-      pendingDeletes.current.clear();
-    };
-    window.addEventListener("beforeunload", flushAll);
-    return () => {
-      window.removeEventListener("beforeunload", flushAll);
-      flushAll();
-    };
-  }, []);
 
   function selectTab(next: AdminTab) {
     setActiveTab(next);
@@ -109,79 +85,6 @@ export function AdminView({
     }
   }
 
-  function scheduleUndoDelete(
-    key: string,
-    endpoint: string,
-    label: string,
-    removeFromGroups: (groups: PortalGroup[]) => PortalGroup[],
-  ) {
-    const snapshot = data.groups;
-    setData((current) => ({ ...current, groups: removeFromGroups(current.groups) }));
-
-    const timer = window.setTimeout(() => {
-      pendingDeletes.current.delete(key);
-      void apiSend(endpoint, "DELETE").catch(async (error) => {
-        notify(error instanceof Error ? error.message : "删除失败", { tone: "error" });
-        await refresh().catch(() => undefined);
-      });
-    }, 5000);
-
-    pendingDeletes.current.set(key, { key, endpoint, timer });
-
-    notify(`已删除「${label}」`, {
-      duration: 5000,
-      action: {
-        label: "撤销",
-        onClick: () => {
-          const entry = pendingDeletes.current.get(key);
-          if (!entry) return;
-          window.clearTimeout(entry.timer);
-          pendingDeletes.current.delete(key);
-          setData((current) => ({ ...current, groups: snapshot }));
-          notify(`已恢复「${label}」`);
-        },
-      },
-    });
-  }
-
-  function askDeleteGroup(group: PortalGroup) {
-    setEditor(null);
-    if (group.apps.length === 0) {
-      scheduleUndoDelete(
-        `group:${group.id}`,
-        `/api/groups/${group.id}`,
-        group.name,
-        (groups) => groups.filter((item) => item.id !== group.id),
-      );
-      return;
-    }
-    setConfirm({
-      title: "删除分组",
-      body: `删除「${group.name}」会同时删除其中 ${group.apps.length} 个项目。`,
-      label: "删除分组",
-      danger: true,
-      run: async () => {
-        await apiSend(`/api/groups/${group.id}`, "DELETE");
-        await refresh();
-        notify("分组已删除");
-      },
-    });
-  }
-
-  function askDeleteApp(app: App) {
-    setEditor(null);
-    scheduleUndoDelete(
-      `app:${app.id}`,
-      `/api/apps/${app.id}`,
-      app.name,
-      (groups) =>
-        groups.map((group) => ({
-          ...group,
-          apps: group.apps.filter((item) => item.id !== app.id),
-        })),
-    );
-  }
-
   const firstGroup = data.groups[0];
 
   return (
@@ -194,7 +97,7 @@ export function AdminView({
           </div>
           {activeTab === "catalog" ? (
             <div className="h-controls">
-              <button type="button" className="text-btn" onClick={() => setEditor({ type: "group", group: null })}>
+              <button type="button" className="text-btn" onClick={() => openGroupEditor(null)}>
                 新建分组
               </button>
               <button
@@ -202,7 +105,7 @@ export function AdminView({
                 className="inv-btn"
                 disabled={!firstGroup}
                 title={!firstGroup ? "请先创建一个分组" : undefined}
-                onClick={() => firstGroup && setEditor({ type: "app", app: null, groupId: firstGroup.id })}
+                onClick={() => firstGroup && openAppEditor({ app: null, groupId: firstGroup.id })}
               >
                 添加项目
               </button>
@@ -233,7 +136,7 @@ export function AdminView({
               <div className="group-block">
                 <div className="group-empty">
                   <span>还没有分组。先新建一个分组，再登记项目。</span>
-                  <button type="button" className="text-btn" onClick={() => setEditor({ type: "group", group: null })}>
+                  <button type="button" className="text-btn" onClick={() => openGroupEditor(null)}>
                     新建分组
                   </button>
                 </div>
@@ -261,11 +164,11 @@ export function AdminView({
                 onMoveApp={(grp, id, offset) => void dnd.moveApp(grp, id, offset)}
                 onMoveAppToGroup={(appId, targetGroupId) => void dnd.moveAppToGroup(appId, targetGroupId)}
                 onPatchApp={(id, key, body) => void patchApp(id, key, body)}
-                onAddApp={(groupId) => setEditor({ type: "app", app: null, groupId })}
-                onEditGroup={(grp) => setEditor({ type: "group", group: grp })}
-                onDeleteGroup={askDeleteGroup}
-                onEditApp={(app, groupId) => setEditor({ type: "app", app, groupId })}
-                onDeleteApp={askDeleteApp}
+                onAddApp={(groupId) => openAppEditor({ app: null, groupId })}
+                onEditGroup={(grp) => openGroupEditor(grp)}
+                onDeleteGroup={deleteGroup}
+                onEditApp={(app, groupId) => openAppEditor({ app, groupId })}
+                onDeleteApp={deleteApp}
               />
             ))}
 
@@ -305,26 +208,6 @@ export function AdminView({
           </div>
         ) : null}
       </div>
-
-      {editor?.type === "group" ? (
-        <GroupEditor
-          key={editor.group?.id ?? "new-group"}
-          group={editor.group}
-          onClose={() => setEditor(null)}
-          onDelete={askDeleteGroup}
-        />
-      ) : null}
-
-      {editor?.type === "app" ? (
-        <AppEditor
-          key={editor.app?.id ?? `new-app-${editor.groupId}`}
-          app={editor.app}
-          groupId={editor.groupId}
-          groups={data.groups}
-          onClose={() => setEditor(null)}
-          onDelete={askDeleteApp}
-        />
-      ) : null}
 
       {confirm ? (
         <ConfirmDialog

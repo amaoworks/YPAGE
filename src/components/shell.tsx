@@ -3,16 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type Dispatch,
   type ReactNode,
-  type SetStateAction,
 } from "react";
 import { Menu, Search, X } from "lucide-react";
 import { apiSend } from "@/lib/client/api";
@@ -20,14 +16,13 @@ import type { PortalData, Probe, StatusPayload, StatusPhase } from "@/lib/portal
 import { searchApps, stepIndex, type SearchHit } from "@/lib/search";
 import { displayName } from "@/lib/view";
 import { AppIcon } from "@/components/app-icon";
+import { CatalogEditorProvider, useCatalogEditor } from "@/components/catalog-editors";
+import { PortalContext, usePortal, type NotifyOptions } from "@/components/portal-context";
 import { Modal } from "@/components/ui/modal";
 import { ThemeToggle, type ThemeMode } from "@/components/theme-toggle";
 
-export type NotifyOptions = {
-  action?: { label: string; onClick: () => void };
-  duration?: number;
-  tone?: "default" | "success" | "error";
-};
+export type { NotifyOptions };
+export { usePortal };
 
 type ToastItem = {
   id: number;
@@ -36,34 +31,15 @@ type ToastItem = {
   tone: "default" | "success" | "error";
 };
 
-type PortalContextValue = {
-  data: PortalData;
-  setData: Dispatch<SetStateAction<PortalData>>;
-  refresh: () => Promise<void>;
-  statuses: Map<string, Probe>;
-  statusPhase: StatusPhase;
-  refreshStatus: (force?: boolean) => Promise<void>;
-  notify: (message: string, options?: NotifyOptions) => void;
-  openSearch: () => void;
-};
-
-const PortalContext = createContext<PortalContextValue | null>(null);
-
-export function usePortal(): PortalContextValue {
-  const value = useContext(PortalContext);
-  if (!value) throw new Error("Portal context is missing");
-  return value;
-}
-
 const nav = [
   { href: "/", label: "目录" },
   { href: "/admin", label: "管理" },
-  { href: "/oidc", label: "OIDC" },
+  { href: "/oidc", label: "接入" },
 ];
 
 const routeTitles: Record<string, string> = {
   "/admin": "管理",
-  "/oidc": "OIDC",
+  "/oidc": "接入",
 };
 
 function isActive(pathname: string, href: string): boolean {
@@ -273,6 +249,7 @@ export function Shell({
 
   return (
     <PortalContext.Provider value={value}>
+      <CatalogEditorProvider>
       <div className="shell">
         <header className="nav" ref={mobileMenuRef}>
           <Link href="/" className="brand">
@@ -396,11 +373,13 @@ export function Shell({
           </div>
         ))}
       </div>
+      </CatalogEditorProvider>
     </PortalContext.Provider>
   );
 }
 
 function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onClose: () => void }) {
+  const { openAppEditor } = useCatalogEditor();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -453,7 +432,25 @@ function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onC
       />
       <div className="command-list" id="search-list" role="listbox">
         {hits.length === 0 ? (
-          <div className="command-empty">{totalApps === 0 ? "还没有项目" : "没有匹配"}</div>
+          <div className="command-empty">
+            {totalApps === 0 ? (
+              <>
+                <span>还没有项目</span>
+                <button
+                  type="button"
+                  className="inv-btn"
+                  onClick={() => {
+                    onClose();
+                    openAppEditor({ app: null, groupId: groups[0]?.id ?? "" });
+                  }}
+                >
+                  {groups.length === 0 ? "新建分组" : "添加项目"}
+                </button>
+              </>
+            ) : (
+              "没有匹配"
+            )}
+          </div>
         ) : null}
         {hits.map((hit, hitIndex) => (
           <button
@@ -464,7 +461,10 @@ function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onC
             aria-selected={hitIndex === index}
             className="command-row"
             onMouseEnter={() => setSelected(hitIndex)}
-            onClick={() => choose(hit)}
+            onClick={(event) => {
+              if ((event.target as HTMLElement).closest("[data-sso]")) return;
+              choose(hit);
+            }}
           >
             <span className="command-primary">
               <AppIcon app={hit} size={15} />
@@ -472,7 +472,19 @@ function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onC
               <span className="command-group">{hit.groupName}</span>
             </span>
             <span className="command-meta">
-              {hit.ssoEnabled ? <span className="badge-pass">SSO</span> : null}
+              {hit.ssoEnabled ? (
+                <span
+                  className="badge-pass"
+                  data-sso="true"
+                  title="查看接入说明"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    window.location.assign(`/oidc?app=${encodeURIComponent(hit.appId)}`);
+                  }}
+                >
+                  SSO
+                </span>
+              ) : null}
               <span className="command-host">{hit.host}</span>
             </span>
           </button>

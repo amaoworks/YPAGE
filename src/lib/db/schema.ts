@@ -67,7 +67,7 @@ export type Settings = z.infer<typeof settingsSchema>;
 export const defaultSettings: Settings = {
   siteTitle: "YPAGE",
   siteSubtitle: "个人项目导航",
-  passBrandName: "YPAGE PASS",
+  passBrandName: "YPASS",
   defaultTheme: "system",
   showHealthStatus: true,
   healthCheckIntervalSec: 30,

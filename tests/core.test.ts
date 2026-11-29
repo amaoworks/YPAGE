@@ -4,12 +4,16 @@ import { adjacentIndex, reorderIndex } from "@/lib/order";
 import { searchApps, stepIndex } from "@/lib/search";
 import { safeNext } from "@/lib/auth/oidc";
 import {
+  clientConfigKey,
   envTemplate,
   formatGroupIcon,
   isHttpUrl,
   probeLabel,
   probeTitle,
   probeTone,
+  randomClientSecret,
+  suggestCallbackUrl,
+  suggestClientId,
   tinyauthClientTemplate,
   toIconName,
 } from "@/lib/view";
@@ -105,8 +109,26 @@ describe("view & search helpers", () => {
     assert.equal(isHttpUrl("https://user:pass@example.com"), false);
     assert.equal(isHttpUrl("javascript:alert(1)"), false);
     assert.equal(toIconName("BookOpen"), "book-open");
-    assert.match(envTemplate({ brandName: "YPAGE PASS", issuer: null, discoveryUrl: null, scope: "openid" }), /OIDC_ISSUER=/);
+    assert.match(envTemplate({ brandName: "YPASS", issuer: null, discoveryUrl: null, scope: "openid" }), /OIDC_ISSUER=/);
+    assert.match(envTemplate({ brandName: "YPASS", issuer: "https://pass.example.com", discoveryUrl: null, scope: "openid profile" }, { clientId: "notes", clientSecret: "abc" }), /OIDC_CLIENT_ID=notes/);
     assert.match(tinyauthClientTemplate(), /trustedRedirectUris:/);
+    assert.match(tinyauthClientTemplate(), /my_app:/);
+    const snippet = tinyauthClientTemplate({
+      name: 'A "b"',
+      clientId: "a-b",
+      clientSecret: "abc",
+      redirectUri: "https://a.example/cb",
+    });
+    assert.match(snippet, /a_b:/);
+    assert.ok(snippet.includes('name: "A \\"b\\""'));
+    assert.equal(suggestClientId("YNotes"), "ynotes");
+    assert.equal(suggestClientId("笔记", "https://notes.example.com/home"), "notes");
+    assert.equal(suggestClientId(""), "my-app");
+    assert.equal(suggestCallbackUrl("https://app.example.com/home"), "https://app.example.com/api/auth/callback");
+    assert.equal(suggestCallbackUrl("notaurl"), "");
+    assert.equal(clientConfigKey("my-app"), "my_app");
+    assert.match(randomClientSecret(), /^[0-9a-f]{48}$/);
+    assert.equal(tinyauthClientTemplate({ clientId: "notes", clientSecret: "" }).includes('clientSecret: ""'), true);
     assert.equal(formatApiError({ error: { code: "not_found", message: "Group not found" } }), "请求的资源不存在");
     assert.equal(formatApiError({ error: { code: "not_found", message: "分组不存在" } }), "分组不存在");
     assert.equal(

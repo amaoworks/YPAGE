@@ -117,16 +117,37 @@
   transition: transform 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
 }
 
-a.bento-card:hover {
+.bento-card:hover:not(.bento-add) {
   transform: translateY(-3px);
   background: var(--bg-hover);
   box-shadow: var(--shadow-hover);
 }
 
-.pin-btn {
+.bento-card { position: relative; }
+
+.bento-card-link {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+}
+
+.bento-card > :not(.bento-card-link) {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.card-tools {
   position: absolute;
   top: 10px;
   right: 10px;
+  z-index: 3;
+  display: flex;
+  gap: 4px;
+}
+
+.pin-btn {
   width: 26px;
   height: 26px;
   border-radius: 999px;
@@ -152,7 +173,7 @@ a.bento-card:hover {
 .bento-card-wrap:hover .bento-top-right,
 .bento-card-wrap:focus-within .bento-top-right,
 .bento-card-wrap:has(.pin-btn.active) .bento-top-right {
-  padding-right: 30px;
+  padding-right: 64px;
 }
 
 .bento-top-right {
@@ -211,6 +232,8 @@ a.bento-card:hover {
 .squircle .icon-fallback { border-color: rgba(255, 255, 255, 0.45); background: transparent; }
 .squircle-plain .icon-fallback { border-color: var(--line); }
 
+.bento-status { pointer-events: auto; }
+
 .bento-status, .tag-mono, .badge-pass {
   display: inline-flex;
   align-items: center;
@@ -230,6 +253,18 @@ a.bento-card:hover {
   color: var(--accent);
   font-weight: 700;
 }
+
+button.badge-pass {
+  border: none;
+  cursor: pointer;
+  pointer-events: auto;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+button.badge-pass:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 
 .kbd-hint {
   display: inline-flex;
@@ -280,7 +315,30 @@ a.bento-card:hover {
   flex: none;
   transition: transform 0.15s ease, color 0.15s ease;
 }
-a.bento-card:hover .arrow { transform: translate(2px, -2px); color: var(--ink); }
+.bento-card:hover .arrow { transform: translate(2px, -2px); color: var(--ink); }
+
+.seg-row { display: flex; gap: 8px; align-items: flex-start; }
+.seg-row .seg-tabs { flex: 1; min-width: 0; }
+.seg-add { border-style: dashed; }
+
+.bento-add {
+  width: 100%;
+  border-style: dashed;
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+  box-shadow: none;
+  text-align: left;
+  align-items: stretch;
+  cursor: default;
+}
+button.bento-add { cursor: pointer; }
+.bento-add:hover { transform: none; box-shadow: none; background: var(--bg-hover); }
+.bento-add .field,
+.bento-add .bento-add-actions,
+.bento-add .form-error { pointer-events: auto; }
+.bento-add-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.foot-link { text-decoration: underline; text-underline-offset: 2px; }
+.foot-link:hover { color: var(--ink); }
 
 .badges { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 
@@ -322,7 +380,7 @@ a.bento-card:hover .arrow { transform: translate(2px, -2px); color: var(--ink); 
 
 @media (hover: none) and (pointer: coarse) {
   .pin-btn { opacity: 0.7; }
-  .bento-top-right { padding-right: 30px; }
+  .bento-top-right { padding-right: 64px; }
   .kbd-hint, .desktop-hint { display: none; }
 }
 

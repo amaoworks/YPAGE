@@ -2,7 +2,7 @@ appUrl: "https://pass.domain-a.com"
 labelProvider: none
 
 ui:
-  title: "YPAGE PASS"
+  title: "YPASS"
 
 auth:
   secureCookie: true

@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
-import { Pin } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Pencil, Pin, Plus } from "lucide-react";
 import type { App } from "@/lib/db/schema";
+import { apiSend } from "@/lib/client/api";
 import type { Probe, StatusPhase } from "@/lib/portal-types";
 import {
   clearUsageHistory,
@@ -18,13 +20,17 @@ import {
   appHost,
   displayName,
   formatGroupIcon,
+  isHttpUrl,
   probeLabel,
   probeTitle,
   probeTone,
   slowProbeMs,
 } from "@/lib/view";
 import { AppIcon } from "@/components/app-icon";
-import { openTarget, usePortal } from "@/components/shell";
+import { useCatalogEditor } from "@/components/catalog-editors";
+import { usePortal } from "@/components/portal-context";
+import { openTarget } from "@/components/shell";
+import { Field } from "@/components/ui/field";
 
 const accents = ["c-indigo", "c-sky", "c-slate", "c-emerald", "c-rose", "c-amber"];
 
@@ -35,7 +41,9 @@ function accentClass(key: string): string {
 }
 
 export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
+  const router = useRouter();
   const { data, statuses, statusPhase, refreshStatus, notify } = usePortal();
+  const { openGroupEditor, openAppEditor } = useCatalogEditor();
   const [groupId, setGroupId] = useState(initialGroup);
   const [refreshing, setRefreshing] = useState(false);
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
@@ -189,7 +197,9 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
         </div>
         <div className="stat-chips">
           <span className="chip"><span className={`dot ${tone}`} />{summary}</span>
-          {ssoCount > 0 ? <span className="chip"><span className="dot sso" />{ssoCount} 个已接入 SSO</span> : null}
+          {ssoCount > 0 ? (
+            <Link href="/oidc" className="chip"><span className="dot sso" />{ssoCount} 个已接入 SSO</Link>
+          ) : null}
           {data.settings.showHealthStatus ? (
             <button type="button" className="chip" onClick={() => void forceRefresh()} disabled={refreshing}>
               {refreshing ? "正在刷新" : "刷新状态"}
@@ -198,6 +208,7 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
         </div>
       </div>
 
+      <div className="seg-row">
       <div className="seg-tabs" role="tablist" aria-label="分组" onKeyDown={handleTabKey}>
         <button
           type="button"
@@ -224,6 +235,11 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
             {group.name} {group.apps.length}
           </button>
         ))}
+      </div>
+      <button type="button" className="seg-tab seg-add" onClick={() => openGroupEditor(null)}>
+        <Plus size={14} strokeWidth={1.8} aria-hidden="true" />
+        新建分组
+      </button>
       </div>
 
       <main className="catalog-main">
@@ -253,6 +269,8 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
                   probe={statuses.get(app.id)}
                   onVisit={() => trackVisit(app.id)}
                   onTogglePin={() => togglePin(app)}
+                  onEdit={() => openAppEditor({ app, groupId: app.groupId })}
+                  onOpenConnect={() => router.push(`/oidc?app=${encodeURIComponent(app.id)}`)}
                 />
               ))}
             </div>
@@ -261,7 +279,11 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
 
         {data.groups.length === 0 ? (
           <div className="bento-grid">
-            <div className="bento-card bento-empty">还没有分组。<Link href="/admin">去管理界面添加</Link></div>
+            <button type="button" className="bento-card bento-add" onClick={() => openGroupEditor(null)}>
+              <span className="squircle squircle-plain"><Plus size={18} strokeWidth={1.8} aria-hidden="true" /></span>
+              <span className="bento-name">新建分组</span>
+              <span className="bento-desc">先建一个分组，再把网站加进去。</span>
+            </button>
           </div>
         ) : null}
 
@@ -277,12 +299,14 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
                   </h2>
                   {group.description ? <p className="group-desc">{group.description}</p> : null}
                 </div>
-                <span className="group-count">{group.apps.length} 个项目</span>
+                <span className="section-actions">
+                  <button type="button" className="link-subtle" onClick={() => openGroupEditor(group)}>
+                    编辑分组
+                  </button>
+                  <span className="group-count">{group.apps.length} 个项目</span>
+                </span>
               </div>
               <div className="bento-grid">
-                {group.apps.length === 0 ? (
-                  <div className="bento-card bento-empty">此分组还没有项目。<Link href="/admin">去管理界面添加</Link></div>
-                ) : null}
                 {group.apps.map((app) => (
                   <AppCell
                     key={app.id}
@@ -293,8 +317,15 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
                     probe={statuses.get(app.id)}
                     onVisit={() => trackVisit(app.id)}
                     onTogglePin={() => togglePin(app)}
+                    onEdit={() => openAppEditor({ app, groupId: group.id })}
+                    onOpenConnect={() => router.push(`/oidc?app=${encodeURIComponent(app.id)}`)}
                   />
                 ))}
+                <AddAppCard
+                  groupId={group.id}
+                  groupName={group.name}
+                  onOpenEditor={(url) => openAppEditor({ app: null, groupId: group.id, url })}
+                />
               </div>
             </section>
           );
@@ -305,7 +336,7 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
         <span>{footerLeft}</span>
         <span>
           <span className="desktop-hint">快捷键：1–9 快速打开 · </span>
-          {data.oidc.brandName} · 跨域名单点登录
+          <Link href="/oidc" className="foot-link">{data.oidc.brandName} · 跨域名单点登录</Link>
         </span>
       </footer>
     </div>
@@ -335,6 +366,120 @@ function summaryTone(
   return results.length > 0 ? "online" : "";
 }
 
+function fallbackName(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "").slice(0, 120) || "新项目";
+  } catch {
+    return "新项目";
+  }
+}
+
+function AddAppCard({
+  groupId,
+  groupName,
+  onOpenEditor,
+}: {
+  groupId: string;
+  groupName: string;
+  onOpenEditor: (url?: string) => void;
+}) {
+  const { refresh, notify } = usePortal();
+  const { openAppEditor } = useCatalogEditor();
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function quickAdd(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const target = url.trim();
+    if (!isHttpUrl(target)) {
+      setError("地址需要是不带账号密码的 HTTP 或 HTTPS URL");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      let name = fallbackName(target);
+      let description = "";
+      try {
+        const meta = await apiSend<{ title: string; description: string }>(
+          `/api/meta?url=${encodeURIComponent(target)}`,
+          "GET",
+        );
+        if (meta.title.trim()) name = meta.title.trim().slice(0, 120);
+        if (meta.description.trim()) description = meta.description.trim().slice(0, 500);
+      } catch {
+        // A hostname is enough when the page title cannot be read.
+      }
+      const created = await apiSend<App>("/api/apps", "POST", {
+        groupId,
+        name,
+        description,
+        url: target,
+        iconType: "favicon",
+        iconValue: "",
+        ssoEnabled: false,
+        healthCheckEnabled: false,
+        healthCheckUrl: null,
+        openInNewTab: true,
+      });
+      setUrl("");
+      await refresh();
+      notify(`已添加「${created.name}」`, {
+        tone: "success",
+        action: {
+          label: "编辑",
+          onClick: () => openAppEditor({ app: created, groupId: created.groupId }),
+        },
+      });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "添加失败");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="bento-card bento-add" onSubmit={(event) => void quickAdd(event)}>
+      <div>
+        <div className="bento-top">
+          <span className="squircle squircle-plain">
+            <Plus size={18} strokeWidth={1.8} aria-hidden="true" />
+          </span>
+        </div>
+        <div className="bento-name">添加项目</div>
+        <p className="bento-desc">贴上网址，加入「{groupName}」。</p>
+      </div>
+      <Field label="地址 URL">
+        <input
+          value={url}
+          maxLength={2048}
+          inputMode="url"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="https://app.example.com"
+          aria-label={`添加到${groupName}的网址`}
+          onChange={(event) => {
+            setUrl(event.target.value);
+            setError("");
+          }}
+        />
+      </Field>
+      {error ? <p className="form-error">{error}</p> : null}
+      <div className="bento-add-actions">
+        <button type="submit" className="inv-btn" disabled={saving}>{saving ? "添加中" : "添加"}</button>
+        <button
+          type="button"
+          className="text-btn"
+          onClick={() => onOpenEditor(url.trim() || undefined)}
+        >
+          更多选项
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function AppCell({
   app,
   pinned,
@@ -343,6 +488,8 @@ function AppCell({
   probe,
   onVisit,
   onTogglePin,
+  onEdit,
+  onOpenConnect,
 }: {
   app: App;
   pinned: boolean;
@@ -351,6 +498,8 @@ function AppCell({
   probe: Probe | undefined;
   onVisit: () => void;
   onTogglePin: () => void;
+  onEdit: () => void;
+  onOpenConnect: () => void;
 }) {
   const pictorial = app.iconType === "favicon" || app.iconType === "image";
   const tone = probeTone(probe);
@@ -358,13 +507,15 @@ function AppCell({
 
   return (
     <div className="bento-card-wrap">
-      <a
-        className="bento-card"
-        href={app.url}
-        target={app.openInNewTab ? "_blank" : undefined}
-        rel={app.openInNewTab ? "noopener noreferrer" : undefined}
-        onClick={onVisit}
-      >
+      <div className="bento-card">
+        <a
+          className="bento-card-link"
+          href={app.url}
+          target={app.openInNewTab ? "_blank" : undefined}
+          rel={app.openInNewTab ? "noopener noreferrer" : undefined}
+          aria-label={`打开 ${app.name}`}
+          onClick={onVisit}
+        />
         <div>
           <div className="bento-top">
             <span className={pictorial ? "squircle squircle-plain" : `squircle ${accentClass(app.id)}`}>
@@ -388,21 +539,36 @@ function AppCell({
           <span className="host">{appHost(app.url)}</span>
           <span className="badges">
             {shortcutNumber ? <kbd className="kbd-hint" aria-hidden="true">{shortcutNumber}</kbd> : null}
-            {app.ssoEnabled ? <span className="badge-pass">SSO</span> : null}
+            {app.ssoEnabled ? (
+              <button type="button" className="badge-pass" onClick={onOpenConnect}>
+                SSO
+              </button>
+            ) : null}
             {showProbe ? <span className="arrow" aria-hidden="true">{app.openInNewTab ? "↗" : "→"}</span> : null}
           </span>
         </div>
-      </a>
-      <button
-        type="button"
-        className={pinned ? "pin-btn active" : "pin-btn"}
-        aria-label={pinned ? `取消置顶 ${app.name}` : `置顶 ${app.name}`}
-        aria-pressed={pinned}
-        title={pinned ? "取消置顶" : "置顶到常用"}
-        onClick={onTogglePin}
-      >
-        <Pin size={12} strokeWidth={2} />
-      </button>
+      </div>
+      <div className="card-tools">
+        <button
+          type="button"
+          className="pin-btn"
+          aria-label={`编辑 ${app.name}`}
+          title="编辑"
+          onClick={onEdit}
+        >
+          <Pencil size={12} strokeWidth={2} />
+        </button>
+        <button
+          type="button"
+          className={pinned ? "pin-btn active" : "pin-btn"}
+          aria-label={pinned ? `取消置顶 ${app.name}` : `置顶 ${app.name}`}
+          aria-pressed={pinned}
+          title={pinned ? "取消置顶" : "置顶到常用"}
+          onClick={onTogglePin}
+        >
+          <Pin size={12} strokeWidth={2} />
+        </button>
+      </div>
     </div>
   );
 }

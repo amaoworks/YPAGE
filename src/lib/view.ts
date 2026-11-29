@@ -66,30 +66,93 @@ export function probeTitle(probe: Pick<Probe, "status" | "httpStatus" | "latency
   return `HTTP ${probe.httpStatus ?? 200} · ${probe.latencyMs}ms${slow}${timeSuffix}`;
 }
 
-export function envTemplate(oidc: PublicOidc): string {
+export type ClientSnippet = {
+  name?: string;
+  clientId?: string;
+  clientSecret?: string;
+  redirectUri?: string;
+};
+
+function slug(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, "-")
+    .replace(/[^a-z0-9-]/g, "")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+}
+
+export function suggestClientId(name: string, url?: string): string {
+  const fromName = slug(name);
+  if (fromName) return fromName;
+  if (url && isHttpUrl(url)) {
+    const host = new URL(url).hostname.replace(/^www\./, "");
+    const fromHost = slug(host.split(".")[0] ?? "");
+    if (fromHost) return fromHost;
+  }
+  return "my-app";
+}
+
+export function suggestCallbackUrl(appUrl: string): string {
+  if (!isHttpUrl(appUrl)) return "";
+  return `${new URL(appUrl).origin}/api/auth/callback`;
+}
+
+export function randomClientSecret(): string {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function clientConfigKey(clientId: string): string {
+  const key = clientId.toLowerCase().replace(/[^a-z0-9_]/g, "_").replace(/_+/g, "_").replace(/^_+|_+$/g, "");
+  if (!key || /^[0-9]/.test(key)) return `app_${key || "client"}`.slice(0, 48);
+  return key.slice(0, 48);
+}
+
+function envValue(value: string): string {
+  if (value === "") return "";
+  if (/^[A-Za-z0-9_./:@-]+$/.test(value)) return value;
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, "")}"`;
+}
+
+function yamlDoubleQuote(value: string): string {
+  return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, " ")}"`;
+}
+
+export function envTemplate(oidc: PublicOidc, client?: { clientId?: string; clientSecret?: string }): string {
   const issuer = oidc.issuer ?? "https://pass.example.com";
   const discovery = oidc.discoveryUrl ?? `${issuer}/.well-known/openid-configuration`;
+  const clientId = client?.clientId?.trim() || "your-service-id";
+  const secret = client?.clientSecret ?? "";
   const lines = [
-    `OIDC_ISSUER=${issuer}`,
-    `OIDC_DISCOVERY=${discovery}`,
-    "OIDC_CLIENT_ID=your-service-id",
-    "OIDC_CLIENT_SECRET=",
+    `OIDC_ISSUER=${envValue(issuer)}`,
+    `OIDC_DISCOVERY=${envValue(discovery)}`,
+    `OIDC_CLIENT_ID=${envValue(clientId)}`,
+    `OIDC_CLIENT_SECRET=${envValue(secret)}`,
     `OIDC_SCOPES="${oidc.scope}"`,
   ];
   if (!oidc.issuer) lines.unshift("# 当前环境没有配置 OIDC_ISSUER，下面是占位模板");
   return lines.join("\n");
 }
 
-export function tinyauthClientTemplate(): string {
+export function tinyauthClientTemplate(client?: ClientSnippet): string {
+  const clientId = client?.clientId?.trim() || "your-service-id";
+  const name = client?.name?.trim() || "我的新项目";
+  const secret = client?.clientSecret === undefined ? "REPLACE_WITH_OPENSSL_RAND_HEX_24" : client.clientSecret.trim();
+  const redirect = client?.redirectUri === undefined ? "https://app.example.com/api/auth/callback" : client.redirectUri.trim();
+  const key = client ? clientConfigKey(clientId) : "my_app";
   return [
     "oidc:",
     "  clients:",
-    "    my_app:",
-    '      name: "我的新项目"',
-    '      clientId: "your-service-id"',
-    '      clientSecret: "REPLACE_WITH_OPENSSL_RAND_HEX_24"',
+    `    ${key}:`,
+    `      name: ${yamlDoubleQuote(name)}`,
+    `      clientId: ${yamlDoubleQuote(clientId)}`,
+    `      clientSecret: ${yamlDoubleQuote(secret)}`,
     "      trustedRedirectUris:",
-    '        - "https://app.example.com/api/auth/callback"',
+    `        - ${yamlDoubleQuote(redirect)}`,
   ].join("\n");
 }
 

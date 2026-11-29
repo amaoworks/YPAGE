@@ -1,0 +1,183 @@
+"use client";
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { App } from "@/lib/db/schema";
+import { apiSend } from "@/lib/client/api";
+import type { PortalGroup } from "@/lib/portal-types";
+import { ConfirmDialog, type ConfirmState } from "@/components/admin/confirm-dialog";
+import { AppEditor, GroupEditor } from "@/components/editors";
+import { usePortal } from "@/components/portal-context";
+
+export type AppEditorRequest = {
+  app: App | null;
+  groupId: string;
+  url?: string;
+};
+
+type EditorState =
+  | { type: "group"; group: PortalGroup | null }
+  | ({ type: "app" } & AppEditorRequest);
+
+type CatalogEditorApi = {
+  openGroupEditor: (group: PortalGroup | null) => void;
+  openAppEditor: (request: AppEditorRequest) => void;
+  deleteGroup: (group: PortalGroup) => void;
+  deleteApp: (app: App) => void;
+};
+
+type PendingDelete = {
+  key: string;
+  endpoint: string;
+  timer: number;
+};
+
+const CatalogEditorContext = createContext<CatalogEditorApi | null>(null);
+
+export function useCatalogEditor(): CatalogEditorApi {
+  const value = useContext(CatalogEditorContext);
+  if (!value) throw new Error("Catalog editor context is missing");
+  return value;
+}
+
+export function CatalogEditorProvider({ children }: { children: ReactNode }) {
+  const { data, setData, refresh, notify } = usePortal();
+  const [editor, setEditor] = useState<EditorState | null>(null);
+  const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const pendingDeletes = useRef<Map<string, PendingDelete>>(new Map());
+
+  useEffect(() => {
+    const flushAll = () => {
+      for (const entry of pendingDeletes.current.values()) {
+        window.clearTimeout(entry.timer);
+        void fetch(entry.endpoint, { method: "DELETE", keepalive: true }).catch(() => undefined);
+      }
+      pendingDeletes.current.clear();
+    };
+    window.addEventListener("beforeunload", flushAll);
+    return () => {
+      window.removeEventListener("beforeunload", flushAll);
+      flushAll();
+    };
+  }, []);
+
+  const scheduleUndoDelete = useCallback(
+    (key: string, endpoint: string, label: string, removeFromGroups: (groups: PortalGroup[]) => PortalGroup[]) => {
+      const snapshot = data.groups;
+      setData((current) => ({ ...current, groups: removeFromGroups(current.groups) }));
+      const timer = window.setTimeout(() => {
+        pendingDeletes.current.delete(key);
+        void apiSend(endpoint, "DELETE").catch(async (error) => {
+          notify(error instanceof Error ? error.message : "删除失败", { tone: "error" });
+          await refresh().catch(() => undefined);
+        });
+      }, 5000);
+      pendingDeletes.current.set(key, { key, endpoint, timer });
+      notify(`已删除「${label}」`, {
+        duration: 5000,
+        action: {
+          label: "撤销",
+          onClick: () => {
+            const entry = pendingDeletes.current.get(key);
+            if (!entry) return;
+            window.clearTimeout(entry.timer);
+            pendingDeletes.current.delete(key);
+            setData((current) => ({ ...current, groups: snapshot }));
+            notify(`已恢复「${label}」`);
+          },
+        },
+      });
+    },
+    [data.groups, notify, refresh, setData],
+  );
+
+  const deleteGroup = useCallback(
+    (group: PortalGroup) => {
+      setEditor(null);
+      if (group.apps.length === 0) {
+        scheduleUndoDelete(`group:${group.id}`, `/api/groups/${group.id}`, group.name, (groups) =>
+          groups.filter((item) => item.id !== group.id),
+        );
+        return;
+      }
+      setConfirm({
+        title: "删除分组",
+        body: `删除「${group.name}」会同时删除其中 ${group.apps.length} 个项目。`,
+        label: "删除分组",
+        danger: true,
+        run: async () => {
+          await apiSend(`/api/groups/${group.id}`, "DELETE");
+          await refresh();
+          notify("分组已删除");
+        },
+      });
+    },
+    [notify, refresh, scheduleUndoDelete],
+  );
+
+  const deleteApp = useCallback(
+    (app: App) => {
+      setEditor(null);
+      scheduleUndoDelete(`app:${app.id}`, `/api/apps/${app.id}`, app.name, (groups) =>
+        groups.map((group) => ({
+          ...group,
+          apps: group.apps.filter((item) => item.id !== app.id),
+        })),
+      );
+    },
+    [scheduleUndoDelete],
+  );
+
+  const openGroupEditor = useCallback((group: PortalGroup | null) => {
+    setEditor({ type: "group", group });
+  }, []);
+
+  const openAppEditor = useCallback(
+    (request: AppEditorRequest) => {
+      if (data.groups.length === 0) {
+        setEditor({ type: "group", group: null });
+        notify("先新建一个分组，再添加项目");
+        return;
+      }
+      const groupId = data.groups.some((group) => group.id === request.groupId) ? request.groupId : data.groups[0].id;
+      setEditor({ type: "app", app: request.app, groupId, url: request.url });
+    },
+    [data.groups, notify],
+  );
+
+  const api = useMemo(
+    () => ({ openGroupEditor, openAppEditor, deleteGroup, deleteApp }),
+    [openGroupEditor, openAppEditor, deleteGroup, deleteApp],
+  );
+
+  return (
+    <CatalogEditorContext.Provider value={api}>
+      {children}
+      {editor?.type === "group" ? (
+        <GroupEditor
+          key={editor.group?.id ?? "new-group"}
+          group={editor.group}
+          onClose={() => setEditor(null)}
+          onDelete={deleteGroup}
+        />
+      ) : null}
+      {editor?.type === "app" ? (
+        <AppEditor
+          key={editor.app?.id ?? `new-app-${editor.groupId}-${editor.url ?? ""}`}
+          app={editor.app}
+          groupId={editor.groupId}
+          groups={data.groups}
+          initialUrl={editor.url}
+          onClose={() => setEditor(null)}
+          onDelete={deleteApp}
+        />
+      ) : null}
+      {confirm ? (
+        <ConfirmDialog
+          confirm={confirm}
+          onClose={() => setConfirm(null)}
+          onError={(message) => notify(message, { tone: "error" })}
+        />
+      ) : null}
+    </CatalogEditorContext.Provider>
+  );
+}

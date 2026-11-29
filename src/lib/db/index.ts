@@ -65,7 +65,7 @@ export function getDb(): DatabaseSync {
   try {
     db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     transaction(db, () => {
-      const version = db.prepare("PRAGMA user_version").get()?.user_version;
+      const version = Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
       if (version === 0) {
         db.exec(migration);
         seed(db);
@@ -80,7 +80,14 @@ export function getDb(): DatabaseSync {
           CREATE TABLE directory_registrations (username TEXT PRIMARY KEY, active INTEGER NOT NULL DEFAULT 0) STRICT;
           PRAGMA user_version = 2;
         `);
-      } else if (version !== 2) {
+      }
+      if (version <= 2) {
+        db.prepare("UPDATE settings SET value = ? WHERE key = 'passBrandName' AND value = ?").run(
+          JSON.stringify("YPASS"),
+          JSON.stringify("YPAGE PASS"),
+        );
+        db.exec("PRAGMA user_version = 3");
+      } else if (version !== 3) {
         throw new Error("Unsupported YPAGE database version");
       }
     });

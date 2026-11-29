@@ -38,7 +38,7 @@ export const GET = api(async (request) => {
     return clearFlowError(name, 400, "invalid_oidc_state", "登录状态无效，请重新登录");
   }
   if (url.searchParams.has("error") || !url.searchParams.get("code")) {
-    return clearFlowError(name, 400, "oidc_login_failed", "YPAGE PASS 未授权此次登录");
+    return clearFlowError(name, 400, "oidc_login_failed", "YPASS 未授权此次登录");
   }
 
   try {
@@ -52,6 +52,6 @@ export const GET = api(async (request) => {
     return response;
   } catch (error) {
     console.error("YPAGE OIDC callback failed", { name: error instanceof Error ? error.name : "unknown" });
-    return clearFlowError(name, 400, "oidc_login_failed", "无法验证 YPAGE PASS 登录结果");
+    return clearFlowError(name, 400, "oidc_login_failed", "无法验证 YPASS 登录结果");
   }
 });

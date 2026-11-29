@@ -298,6 +298,25 @@ details .field { margin-top: 8px; }
 }
 .note { margin: 12px 0 0; max-width: 72ch; color: var(--ink-muted); font-size: 13px; line-height: 1.55; }
 
+.step-list { list-style: none; display: grid; gap: 12px; margin: 16px 0 0; padding: 0; }
+.step {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px 16px 16px;
+  background: color-mix(in srgb, var(--card) 80%, transparent);
+}
+.step-index {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+.step h2 { margin: 2px 0 0; font-size: 15px; letter-spacing: -0.02em; }
+.step .note { margin-top: 6px; }
+.connect-snippet, .connect-custom { display: grid; gap: 12px; margin-top: 12px; }
+.connect-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.command-empty { display: grid; gap: 10px; justify-items: center; }
+
 .setup-page { min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; }
 .setup-page .panel { width: min(480px, 100%); }
 .account-form { display: grid; gap: 12px; margin-top: 16px; }

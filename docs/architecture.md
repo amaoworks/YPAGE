@@ -2,7 +2,7 @@
 
 ## 1. 整体架构
 
-YPAGE 采用 **前后端一体化单镜像（Next.js App Router Standalone + SQLite）** 架构，与 **Tinyauth v5（YPAGE PASS）** 通过 `docker-compose.yml` 编排在一起。默认一个 HTTPS 域名，由 Nginx 转发到 YPAGE 的本机端口。YPAGE 把该域名的认证页面和协议端点转发给 Compose 内网的 Tinyauth。已配置单独认证域名的实例也可把两个域名转发到同一端口。LLDAP 持久化登录账号。
+YPAGE 采用 **前后端一体化单镜像（Next.js App Router Standalone + SQLite）** 架构，与 **Tinyauth v5（YPASS）** 通过 `docker-compose.yml` 编排在一起。默认一个 HTTPS 域名，由 Nginx 转发到 YPAGE 的本机端口。YPAGE 把该域名的认证页面和协议端点转发给 Compose 内网的 Tinyauth。已配置单独认证域名的实例也可把两个域名转发到同一端口。LLDAP 持久化登录账号。
 
 ```text
 Browser
@@ -16,9 +16,9 @@ Browser
 
 1. 用户访问 `https://home.domain-b.com`，`src/proxy.ts` 检测到无有效 `ypage_session` Cookie，302 跳转至 `/api/auth/login?next=/`。
 2. `/api/auth/login` 通过 `openid-client` 发起标准 **OIDC Authorization Code + PKCE (`S256`) + `state` + `nonce`** 流程，默认跳转到同域名的 `/authorize`。
-3. 用户在 YPAGE PASS 完成登录，浏览器获得 Issuer 域名的会话 Cookie。首次授权 YPAGE 后回跳 `/api/auth/callback`。
+3. 用户在 YPASS 完成登录，浏览器获得 Issuer 域名的会话 Cookie。首次授权 YPAGE 后回跳 `/api/auth/callback`。
 4. YPAGE 服务端换取 Token、校验 ID Token 并签发 `HttpOnly + Secure + SameSite=Lax` 的 `ypage_session` JWT Cookie，重定向回主页。
-5. 用户点击主页卡片跳转到其他主域名项目 `https://app.domain-c.com`。该项目发起 OIDC 登录时，浏览器会在跳转至 Issuer 时携带 YPAGE PASS 会话 Cookie。该项目首次接入时需确认授权，之后可静默回跳。
+5. 用户点击主页卡片跳转到其他主域名项目 `https://app.domain-c.com`。该项目发起 OIDC 登录时，浏览器会在跳转至 Issuer 时携带 YPASS 会话 Cookie。该项目首次接入时需确认授权，之后可静默回跳。
 
 ## 2. 全站强鉴权与安全策略
 
@@ -50,8 +50,8 @@ Browser
 | `GET /api/setup/status` | 查询 Tinyauth 就绪状态 | 公开 |
 | `GET /api/auth/login` | 发起 OIDC PKCE 登录跳转 | 公开 |
 | `GET /api/auth/callback` | OIDC 回调换取 Token 并签发 Session Cookie | 公开 |
-| `GET / POST /api/auth/logout` | 清除本地 Session 并返回/跳转至 YPAGE PASS 登出 | 公开 |
-| `GET /api/auth/me` | 当前登录用户信息 + YPAGE PASS 公开接入配置 | 需登录 |
+| `GET / POST /api/auth/logout` | 清除本地 Session 并返回/跳转至 YPASS 登出 | 公开 |
+| `GET /api/auth/me` | 当前登录用户信息 + YPASS 公开接入配置 | 需登录 |
 | `GET /api/dashboard` | 一次性返回主页所需数据（用户、配置、分组及卡片、OIDC 速查） | 需登录 |
 | `GET / POST /api/groups` | 列出 / 新增分组 | 需登录 |
 | `PATCH / DELETE /api/groups/:id` | 更新 / 删除分组（级联删除下属卡片） | 需登录 |

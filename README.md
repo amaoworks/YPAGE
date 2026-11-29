@@ -1,16 +1,16 @@
-# YPAGE & YPAGE PASS
+# YPAGE & YPASS
 
-个人自开发、自部署项目统一导航主页（**YPAGE**）与基于 [Tinyauth v5](https://github.com/tinyauthapp/tinyauth) 的统一 OIDC 认证中心（**YPAGE PASS**）。
+个人自开发、自部署项目统一导航主页（**YPAGE**）与基于 [Tinyauth v5](https://github.com/tinyauthapp/tinyauth) 的统一 OIDC 认证中心（**YPASS**）。
 
 ## 核心特性
 
-- **全站强登录保护**：未登录访问页面会启动 YPAGE PASS 登录，受保护的 API 返回 `401`（前端自动重定向重新登录）。
-- **跨主域名免密 SSO**：基于 OIDC Authorization Code + PKCE。YPAGE 和业务项目可部署在不同主域名下并复用 YPAGE PASS 登录会话。首次接入各客户端时需要确认授权。
+- **全站强登录保护**：未登录访问页面会启动 YPASS 登录，受保护的 API 返回 `401`（前端自动重定向重新登录）。
+- **跨主域名免密 SSO**：基于 OIDC Authorization Code + PKCE。YPAGE 和业务项目可部署在不同主域名下并复用 YPASS 登录会话。首次接入各客户端时需要确认授权。
 - **单镜像一体化部署**：Next.js (App Router Standalone) + SQLite，与 Tinyauth、LLDAP 通过 `docker-compose.yml` 一键编排。
 - **高效导航体验**：自适应 Bento 玻璃卡片、常用/置顶卡片、`1–9` 快捷键直达、`⌘K / Ctrl+K` 拼音（全拼与首字母）命令搜索、三态主题切换（跟随系统/浅色/深色）与移动端折叠导航。
-- **内置管理与运维工具**：分标签页管理中心（导航内容、站点设置、用户管理、备份恢复），支持乐观更新拖拽排序、单卡撤销删除、网页标题自动识别、服务在线状态探测、Favicon 自动解析、LLDAP 用户列表/密码重置/移除、JSON 导入导出备份与 YPAGE PASS OIDC 接入速查。
+- **内置管理与运维工具**：目录页可直接添加分组和项目；管理中心负责排序、站点设置、用户和备份。支持乐观更新拖拽排序、单卡撤销删除、网页标题自动识别、服务在线状态探测、Favicon 自动解析、LLDAP 用户列表/密码重置/移除、JSON 导入导出备份，以及按项目生成的 YPASS 接入说明。
 
-登录后访问 `/` 进入自适应的玻璃卡片目录，`/admin` 管理分组、项目、站点设置、登录用户和 JSON 备份，`/oidc` 提供 YPAGE PASS 接入参数。
+登录后访问 `/` 进入自适应的玻璃卡片目录，可直接添加分组和项目。`/admin` 管理排序、站点设置、登录用户和 JSON 备份，`/oidc` 提供 YPASS 接入步骤和按项目生成的凭据。
 
 ## 快速部署
 
@@ -62,5 +62,5 @@ curl http://localhost:3000/api/dashboard
 - 需求与总规范：[docs/spec.md](./docs/spec.md)
 - 前端视觉设计规范（Bento Frosted）：[docs/ui-design-spec.md](./docs/ui-design-spec.md)
 - 架构与 API 设计：[docs/architecture.md](./docs/architecture.md)
-- 自开发项目接入 YPAGE PASS 指南：[docs/oidc-integration-guide.md](./docs/oidc-integration-guide.md)
+- 自开发项目接入 YPASS 指南：[docs/oidc-integration-guide.md](./docs/oidc-integration-guide.md)
 - 前端风格原型：[docs/mockups/style-2-bento-frosted.html](./docs/mockups/style-2-bento-frosted.html)（早期归档见 [docs/archive/mockups/](./docs/archive/mockups/)）

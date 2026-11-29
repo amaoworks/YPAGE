@@ -39,6 +39,17 @@ export function writePassConfig(contents: string, path = passConfigPath) {
   renameSync(temp, path);
 }
 
+export function renameLegacyPassTitle(path = passConfigPath) {
+  try {
+    const config = parseDocument(readFileSync(/*turbopackIgnore: true*/ path, "utf8"));
+    if (config.errors.length || config.getIn(["ui", "title"]) !== "YPAGE PASS") return;
+    config.setIn(["ui", "title"], "YPASS");
+    writePassConfig(config.toString(), path);
+  } catch {
+    // Local development has no Tinyauth config to rename.
+  }
+}
+
 export function migratePublicUrl(path = passConfigPath) {
   const target = configuredPublicUrl();
   if (!target) return;
