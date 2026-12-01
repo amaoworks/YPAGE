@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { adjacentIndex, reorderIndex } from "@/lib/order";
+import { adjacentBeforeId, reorderIndex } from "@/lib/order";
 import { searchApps, stepIndex } from "@/lib/search";
 import { safeNext } from "@/lib/auth/oidc";
 import {
@@ -62,12 +62,13 @@ describe("order helpers", () => {
     assert.equal(reorderIndex(ids, "x", "b"), 1);
   });
 
-  it("computes adjacent swap index safely", () => {
+  it("places an adjacent move before the next visible item or at the end", () => {
     const ids = ["a", "b", "c"];
-    assert.equal(adjacentIndex(ids, "a", -1), null);
-    assert.equal(adjacentIndex(ids, "a", 1), 1);
-    assert.equal(adjacentIndex(ids, "c", 1), null);
-    assert.equal(adjacentIndex(ids, "b", -1), 0);
+    assert.equal(adjacentBeforeId(ids, "a", -1), undefined);
+    assert.equal(adjacentBeforeId(ids, "a", 1), "c");
+    assert.equal(adjacentBeforeId(ids, "c", 1), undefined);
+    assert.equal(adjacentBeforeId(ids, "b", -1), "a");
+    assert.equal(adjacentBeforeId(ids, "b", 1), null);
   });
 });
 

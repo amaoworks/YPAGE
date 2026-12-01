@@ -85,9 +85,15 @@ export type Group = z.infer<typeof groupSchema>;
 export type App = z.infer<typeof appSchema>;
 
 const orderItem = z.strictObject({ id: recordId, sortOrder });
-export const groupOrder = z.strictObject({ items: z.array(orderItem).min(1).max(1000) });
+const moveBefore = z.strictObject({ id: recordId, beforeId: recordId.nullable() });
+export const groupOrder = z.strictObject({
+  items: z.union([z.array(orderItem).min(1).max(1000), z.tuple([moveBefore])]),
+});
 export const appOrder = z.strictObject({
-  items: z.array(orderItem.extend({ groupId: recordId.optional() })).min(1).max(1000),
+  items: z.union([
+    z.array(orderItem.extend({ groupId: recordId.optional() })).min(1).max(1000),
+    z.tuple([moveBefore.extend({ groupId: recordId.optional() })]),
+  ]),
 });
 
 export const backupSchema = z.strictObject({

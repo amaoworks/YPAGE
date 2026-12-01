@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { SQLOutputValue } from "node:sqlite";
 import type { z } from "zod";
 import { ApiError } from "@/lib/http/api";
+import { insertionIndex } from "@/lib/order";
 import { getDb, transaction } from "./index";
 import {
   type App, type Backup, type Group, type Settings, appSchema, defaultSettings, maxSortOrder, settingsSchema,
@@ -112,8 +113,14 @@ export function updateGroup(id: string, input: z.infer<typeof editGroup>): Group
   });
 }
 
-export function deleteGroup(id: string): void {
-  if (!getDb().prepare("DELETE FROM groups WHERE id = ?").run(id).changes) throw notFound("Group");
+export function deleteGroup(id: string, onlyIfEmpty = false): void {
+  const db = getDb();
+  transaction(db, () => {
+    if (onlyIfEmpty && db.prepare("SELECT 1 FROM apps WHERE group_id = ? LIMIT 1").get(id)) {
+      throw new ApiError(409, "group_not_empty", "分组已有项目，已取消删除。请检查内容后重新确认。");
+    }
+    if (!db.prepare("DELETE FROM groups WHERE id = ?").run(id).changes) throw notFound("Group");
+  });
 }
 
 export function createApp(input: z.infer<typeof newApp>): App {
@@ -169,10 +176,21 @@ function applyOrder<T extends { id: string; sortOrder: number; updatedAt: string
   }
 }
 
+function positionBefore(records: { id: string }[], move: { id: string; beforeId: string | null }): number {
+  const index = insertionIndex(records.map((record) => record.id), move.id, move.beforeId);
+  if (index < 0) throw new ApiError(409, "order_changed", "排序目标已变更，请刷新后重试");
+  return index;
+}
+
 export function reorderGroups(items: z.infer<typeof groupOrder>["items"]): Group[] {
   assertUniqueIds(items);
   return transaction(getDb(), () => {
-    applyOrder(listGroups(), items.map((item) => ({ ...findGroup(item.id), ...item })), writeGroup);
+    const groups = listGroups();
+    const ordered = items.map((item) => ({
+      ...findGroup(item.id),
+      sortOrder: "sortOrder" in item ? item.sortOrder : positionBefore(groups, item),
+    }));
+    applyOrder(groups, ordered, writeGroup);
     return listGroups();
   });
 }
@@ -190,7 +208,8 @@ export function reorderApps(items: z.infer<typeof appOrder>["items"]): App[] {
         findGroup(groupId);
         affected.set(groupId, []);
       }
-      affected.get(groupId)!.push({ ...app, groupId, sortOrder: item.sortOrder });
+      const sortOrder = "sortOrder" in item ? item.sortOrder : positionBefore(listApps(groupId), item);
+      affected.get(groupId)!.push({ ...app, groupId, sortOrder });
     }
     for (const [groupId, ordered] of affected) {
       const remaining = listApps(groupId).filter(({ id }) => !moved.has(id));

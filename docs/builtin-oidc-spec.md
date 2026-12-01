@@ -57,7 +57,7 @@ flowchart LR
 登录与授权页复用 `oidc-provider` 原生的签名交互 Cookie 校验机制：
 
 1. **页面渲染（`GET /interaction/[uid]`）**：[src/app/interaction/[uid]/page.tsx](../src/app/interaction/%5Buid%5D/page.tsx) 在服务端带上浏览器 Cookie 请求内部监听器的 `GET /interaction/[uid]`，由 [handleInteraction()](../src/lib/oidc/interaction.ts#L67-L130) 调用 `provider.interactionDetails(req, res)` 校验 Cookie 与客户端后返回 JSON，再渲染登录或授权确认表单。
-2. **表单提交（`POST /interaction/[uid]`）**：由 [proxy.ts](../src/proxy.ts#L47-L49) 直接改写到内部监听器，进入 `handleInteraction()`，校验通过后调用 `provider.interactionFinished(req, res, result)` 重定向回授权流程。
+2. 登录与授权表单使用 `same-origin` 引用来源策略。浏览器将表单提交到认证域名的 `POST /interaction/[uid]`，服务端校验来源并调用 `provider.interactionResult()` 保存结果。HTML 响应让浏览器通过新的 GET 导航恢复授权流程，然后由 YPASS 跳转至已登记的回调地址。其他客户端可按 HTTP 303 重定向恢复流程。
 3. **安全防护**：
    - 严格校验 `Origin === provider.issuer` 且 `Sec-Fetch-Site !== "cross-site"`；
    - 限制表单体积（8 KiB）与 `application/x-www-form-urlencoded`；

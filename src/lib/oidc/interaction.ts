@@ -1,8 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isIP } from "node:net";
-import { errors, type Provider } from "oidc-provider";
+import { errors, type InteractionResults, type Provider } from "oidc-provider";
 import { authenticate, usernameParam } from "../directory";
 import type { OidcInteraction } from "../portal-types";
+import { oidcRoutes } from "./paths";
 
 const attemptWindow = 5 * 60_000;
 const attempts = new Map<string, { count: number; expires: number }>();
@@ -74,6 +75,24 @@ export async function handleInteraction(provider: Provider, request: IncomingMes
   if (posting && submitting.has(uid)) return reply(response, 409);
   if (posting) submitting.add(uid);
 
+  async function finish(result: InteractionResults, mergeWithLastSubmission = false) {
+    const resume = await provider.interactionResult(request, response, result, { mergeWithLastSubmission });
+    if (!request.headers.accept?.includes("text/html")) {
+      response.writeHead(303, { Location: resume }).end();
+      return;
+    }
+    // End the form submission on the issuer. The subsequent GET can follow the
+    // provider's redirect to the client while the password form stays same-origin.
+    const path = `${oidcRoutes.authorization}/${uid}`;
+    if (new URL(path, provider.issuer).href !== resume) throw new Error("Unexpected OIDC resume URL");
+    response.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "Referrer-Policy": "no-referrer",
+    });
+    response.end(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${path}"><title>继续登录</title></head><body><a href="${path}">继续返回应用</a></body></html>`);
+  }
+
   try {
     const interaction = await provider.interactionDetails(request, response);
     const { params, prompt, session, grantId } = interaction;
@@ -93,7 +112,7 @@ export async function handleInteraction(provider: Provider, request: IncomingMes
     const form = await readForm(request);
     if (!form) return reply(response, 400);
     if (form.get("action") === "cancel") {
-      await provider.interactionFinished(request, response, { error: "access_denied" }, { mergeWithLastSubmission: false });
+      await finish({ error: "access_denied" });
       return;
     }
     if (prompt.name === "login" && form.get("action") === "login") {
@@ -109,7 +128,7 @@ export async function handleInteraction(provider: Provider, request: IncomingMes
         verifying--;
       }
       if (!accountId) return retry(response, path, "credentials");
-      await provider.interactionFinished(request, response, { login: { accountId, amr: ["pwd"] } }, { mergeWithLastSubmission: false });
+      await finish({ login: { accountId, amr: ["pwd"] } });
       return;
     }
     if (prompt.name === "consent" && form.get("action") === "consent" && session?.accountId) {
@@ -117,7 +136,7 @@ export async function handleInteraction(provider: Provider, request: IncomingMes
       const grant = existing || new provider.Grant({ accountId: session.accountId, clientId: client.clientId });
       grant.addOIDCScope(stringArray(prompt.details.missingOIDCScope));
       grant.addOIDCClaims(stringArray(prompt.details.missingOIDCClaims));
-      await provider.interactionFinished(request, response, { consent: { grantId: await grant.save() } });
+      await finish({ consent: { grantId: await grant.save() } }, true);
       return;
     }
     return reply(response, 400);

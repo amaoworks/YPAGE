@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
 import type { Backup } from "@/lib/db/schema";
+import { maxBackupBytes } from "@/lib/backup";
 import { apiDownload, apiSend } from "@/lib/client/api";
 import { Modal } from "@/components/ui/modal";
 import { usePortal } from "@/components/shell";
@@ -29,7 +30,7 @@ export function BackupPanel({
   onRequestConfirm: (next: ConfirmState) => void;
 }) {
   const { data, refresh, notify } = usePortal();
-  const [backup, setBackup] = useState<Backup | null>(null);
+  const [backup, setBackup] = useState<{ file: File; groups: number; apps: number } | null>(null);
   const [importing, setImporting] = useState(false);
   const [draggingFile, setDraggingFile] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -47,7 +48,7 @@ export function BackupPanel({
 
   async function chooseFile(file: File | undefined) {
     if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size > maxBackupBytes) {
       notify("备份超过 5 MiB", { tone: "error" });
       return;
     }
@@ -57,20 +58,24 @@ export function BackupPanel({
         notify("这不是可识别的 YPAGE 备份", { tone: "error" });
         return;
       }
-      setBackup(parsed);
+      setBackup({ file, groups: parsed.groups.length, apps: parsed.apps.length });
     } catch {
       notify("备份文件不是有效的 JSON", { tone: "error" });
     }
   }
 
-  async function importBackup(mode: "merge" | "replace") {
+  async function restore(mode: "merge" | "replace", file: File) {
+    await apiSend(`/api/backup/import?mode=${mode}`, "POST", file);
+    await refresh();
+    notify(mode === "replace" ? "备份已覆盖恢复" : "备份已合并", { tone: "success" });
+  }
+
+  async function mergeBackup() {
     if (!backup || importing) return;
     setImporting(true);
     try {
-      await apiSend("/api/backup/import", "POST", { mode, backup });
+      await restore("merge", backup.file);
       setBackup(null);
-      await refresh();
-      notify(mode === "replace" ? "备份已覆盖恢复" : "备份已合并", { tone: "success" });
     } catch (error) {
       notify(error instanceof Error ? error.message : "导入失败", { tone: "error" });
     } finally {
@@ -146,13 +151,13 @@ export function BackupPanel({
           <div className="confirm-body">
             <h2 id="import-title">导入备份</h2>
             <p>
-              文件包含 {backup.groups.length} 个分组、{backup.apps.length} 个项目。合并按 ID 更新或新增；覆盖会先清空当前分组、项目和设置。
+              文件包含 {backup.groups} 个分组、{backup.apps} 个项目。合并按 ID 更新或新增。覆盖会先清空当前分组、项目和设置。
             </p>
             <div className="actions">
               <button type="button" className="text-btn" disabled={importing} onClick={() => setBackup(null)}>
                 取消
               </button>
-              <button type="button" className="text-btn" disabled={importing} onClick={() => void importBackup("merge")}>
+              <button type="button" className="text-btn" disabled={importing} onClick={() => void mergeBackup()}>
                 {importing ? "导入中…" : "合并"}
               </button>
               <button
@@ -164,15 +169,11 @@ export function BackupPanel({
                   setBackup(null);
                   onRequestConfirm({
                     title: "覆盖当前数据",
-                    body: `覆盖会删除现在的全部分组、项目和设置，再写入这份包含 ${snapshot.groups.length} 个分组与 ${snapshot.apps.length} 个项目的备份。`,
+                    body: `覆盖会删除现在的全部分组、项目和设置，再写入这份包含 ${snapshot.groups} 个分组与 ${snapshot.apps} 个项目的备份。`,
                     label: "确认覆盖",
                     danger: true,
                     onCancel: () => setBackup(snapshot),
-                    run: async () => {
-                      await apiSend("/api/backup/import", "POST", { mode: "replace", backup: snapshot });
-                      await refresh();
-                      notify("备份已覆盖恢复", { tone: "success" });
-                    },
+                    run: () => restore("replace", snapshot.file),
                   });
                 }}
               >

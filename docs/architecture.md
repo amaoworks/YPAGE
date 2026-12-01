@@ -78,10 +78,11 @@ YPAGE 在一个容器里运行 Next.js Standalone 和内置的 YPASS。SQLite �
 - 列表接口返回数组（用户列表返回 `{ users }`），创建接口返回新记录和 `201`，更新接口返回更新后的记录，删除接口返回 `204`。
 - JSON 写入请求使用 `Content-Type: application/json`。错误响应统一为中文 `{ "error": { "code": "...", "message": "..." } }`，字段校验错误还包含 `details`。
 - 新建分组只需 `name`。新建项目需 `groupId`、`name`、`url`。字段名使用 camelCase，支持 `favicon`、`lucide`、`image` 和 `emoji` 四种 `iconType`。
-- 重排请求为 `{ "items": [{ "id": "...", "sortOrder": 0 }] }`。项目项可带 `groupId` 移至其他分组，`sortOrder` 为目标分组中的零基位置。可只提交需移动的记录，剩余记录保留相对顺序。
+- 管理页移动一条记录时，使用 `{ "items": [{ "id": "...", "beforeId": "..." }] }` 指定目标邻项，`beforeId: null` 表示末尾。跨组移动同时指定 `groupId`。批量重排仍支持 `{ "items": [{ "id": "...", "sortOrder": 0 }] }`，按目标分组中的零基位置排序。
+- 删除空分组时，管理页调用 `DELETE /api/groups/:id?onlyIfEmpty=true`。如果提交时分组已有项目，服务端保留分组并返回 `409`。用户明确确认级联删除时使用 `DELETE /api/groups/:id`。
 - `/api/dashboard` 返回 `{ user, settings, groups, oidc }`，每个分组内含 `apps`。`/api/auth/me` 返回 `{ user, oidc }`。公开 OIDC 信息包含品牌名、Issuer、Discovery URL 和 Scope。
 - `/api/status` 返回 `{ enabled, intervalSec, statuses }`。每条状态包含 `appId`、`status`、`httpStatus`、`latencyMs` 和 `checkedAt`。探测优先使用 `HEAD`，收到 `405` 或 `501` 时改用 `GET`。
-- 备份导出为 `{ version: 1, exportedAt, groups, apps, settings }`。导入请求为 `{ "mode": "replace", "backup": { ... } }`，请求体最大 5 MiB。`replace` 完整替换，`merge` 按 UUID 更新或新增记录并保留其他分组和卡片。
+- 备份导出为 `{ version: 1, exportedAt, groups, apps, settings }`。导入时向 `/api/backup/import?mode=replace` 或 `?mode=merge` 直接提交最多 5 MiB 的 JSON 文件。原有的 `{ "mode": "replace", "backup": { ... } }` 格式也受支持。`replace` 完整替换，`merge` 按 UUID 更新或新增记录并保留其他分组和卡片。
 - `GET /api/auth/logout` 清除 YPAGE 会话并跳转至 YPASS 的 `/logout` 确认页。`POST /api/auth/logout` 清除 YPAGE 会话并返回 `{ logoutUrl }`，供客户端导航至确认页。
 
 健康探测、网页标题识别与 Favicon 请求默认只连接公网地址。通过 `PROBE_ALLOWED_PRIVATE_HOSTS` 可以允许指定的内网 `主机名[:端口]` 或 `IP[:端口]`，例如 `nas.lan:8080,10.0.0.5:3000`。跳转目标也会重新检查。Favicon 代理返回识别出的位图或内置 SVG。

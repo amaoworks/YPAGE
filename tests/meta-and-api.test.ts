@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { maxBackupBytes } from "@/lib/backup";
 
 process.env.YPAGE_DB_PATH = ":memory:";
 process.env.DEV_AUTH_BYPASS = "true";
@@ -86,6 +87,45 @@ describe("directory user management guards", () => {
 });
 
 describe("REST API route handlers", () => {
+  it("keeps a group and a new app when a deferred empty-group delete commits", async () => {
+    const base = "http://localhost:3000/api";
+    const group = await (await groupsRoute.POST(jsonReq(base + "/groups", "POST", { name: "Empty group" }))).json();
+    const url = base + "/groups/" + group.id + "?onlyIfEmpty=true";
+    const params = { params: Promise.resolve({ id: group.id }) };
+    const app = await (await appsRoute.POST(jsonReq(base + "/apps", "POST", {
+      name: "Added before delete", groupId: group.id, url: "https://example.org",
+    }))).json();
+    assert.equal((await groupItemRoute.DELETE(jsonReq(url.replace("true", "invalid"), "DELETE"), params)).status, 400);
+    const conflict = await groupItemRoute.DELETE(jsonReq(url, "DELETE"), params);
+    assert.equal(conflict.status, 409);
+    assert.equal((await conflict.json()).error.code, "group_not_empty");
+    const apps = await (await appsRoute.GET(jsonReq(base + "/apps?groupId=" + group.id, "GET"))).json();
+    assert.deepEqual(apps.map((item: { id: string }) => item.id), [app.id]);
+    await appItemRoute.DELETE(jsonReq(base + "/apps/" + app.id, "DELETE"), { params: Promise.resolve({ id: app.id }) });
+    assert.equal((await groupItemRoute.DELETE(jsonReq(url, "DELETE"), params)).status, 204);
+    assert.equal((await groupItemRoute.DELETE(jsonReq(url, "DELETE"), params)).status, 404);
+  });
+
+  it("imports a full 5 MiB JSON file in both modes and rejects an extra byte", async () => {
+    const url = "http://localhost:3000/api/backup/import";
+    const snapshot = await (await exportRoute.GET(jsonReq(url, "GET"))).json();
+    const json = JSON.stringify(snapshot);
+    const exact = json + " ".repeat(maxBackupBytes - Buffer.byteLength(json));
+    const post = (mode: string, body: string) => importRoute.POST(new Request(url + "?mode=" + mode, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body,
+    }));
+    for (const mode of ["replace", "merge"]) {
+      assert.equal((await post(mode, exact)).status, 200);
+      assert.equal((await post(mode, exact + " ")).status, 413);
+    }
+    assert.equal((await post("invalid", json)).status, 400);
+    const wrapped = '{"mode":"merge","backup":' + exact + '}';
+    const legacy = await importRoute.POST(new Request(url, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: wrapped,
+    }));
+    assert.equal(legacy.status, 200);
+  });
+
   it("supports health, dashboard, CRUD, settings, backup export/import, and validation errors", async () => {
     const health = await healthRoute.GET();
     assert.equal(health.status, 200);

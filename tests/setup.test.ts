@@ -120,7 +120,10 @@ test("proxy attaches CSP to interactive pages and routes a separate issuer", asy
     const passResp = await proxy(issuerRequest("/.well-known/openid-configuration"));
     assert.equal(passResp.headers.get("x-middleware-rewrite"), "http://127.0.0.1:3001/.well-known/openid-configuration");
     const interaction = "/interaction/abcdefghijklmnopqrstuvwxyz";
-    assert.match((await proxy(issuerRequest(interaction))).headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
+    const page = await proxy(issuerRequest(interaction));
+    assert.equal(page.headers.get("referrer-policy"), "same-origin");
+    assert.match(page.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
+    assert.match(page.headers.get("content-security-policy") ?? "", /form-action 'self'/);
     assert.equal((await proxy(issuerRequest(interaction, "POST"))).headers.get("x-middleware-rewrite"), "http://127.0.0.1:3001" + interaction);
 
     const healthResp = await proxy(new NextRequest("https://home.example.org/api/health", { headers: { host: "home.example.org" } }));

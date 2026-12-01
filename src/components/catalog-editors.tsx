@@ -108,7 +108,7 @@ export function CatalogEditorProvider({ children, setPendingRemovals, commitRemo
     (group: PortalGroup) => {
       setEditor(null);
       if (group.apps.length === 0) {
-        scheduleUndoDelete(`group:${group.id}`, `/api/groups/${group.id}`, group.name, (groups) =>
+        scheduleUndoDelete(`group:${group.id}`, `/api/groups/${group.id}?onlyIfEmpty=true`, group.name, (groups) =>
           groups.filter((item) => item.id !== group.id),
         );
         return;

@@ -6,7 +6,7 @@ import { installation } from "@/lib/installation";
 import { interactionPath, oidcInternalOrigin } from "@/lib/oidc/paths";
 import type { OidcInteraction } from "@/lib/portal-types";
 
-export const metadata = { title: "登录与授权", referrer: "no-referrer" as const };
+export const metadata = { title: "登录与授权" };
 
 const permissions = new Map<string, string>(Object.entries({
   openid: "确认你的账号身份",

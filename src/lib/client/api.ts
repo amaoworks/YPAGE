@@ -106,7 +106,7 @@ export async function apiSend<T>(path: string, method: string, body?: unknown): 
       method,
       cache: "no-store",
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {
     throw new RequestError("网络请求失败", 0);

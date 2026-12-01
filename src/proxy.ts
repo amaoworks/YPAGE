@@ -47,7 +47,11 @@ export async function proxy(request: NextRequest) {
       if (isOidcEndpoint(pathname) || (interactionPath.test(pathname) && request.method === "POST")) {
         return NextResponse.rewrite(new URL(pathname + search, oidcInternalOrigin));
       }
-      if (interactionPath.test(pathname)) return nextWithCsp(pathname);
+      if (interactionPath.test(pathname)) {
+        const response = nextWithCsp(pathname);
+        response.headers.set("Referrer-Policy", "same-origin");
+        return response;
+      }
     }
     if (pathname === "/setup" || pathname === "/api/setup" || pathname === "/api/setup/status") {
       return nextWithCsp(pathname);

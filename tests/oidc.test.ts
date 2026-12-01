@@ -17,12 +17,13 @@ const callback = "https://notes.example.org/auth/callback";
 const logoutCallback = "https://notes.example.org/signed-out";
 const browserCookies = new Map<string, string>();
 
-async function browse(url: string | URL, form?: Record<string, string>, origin = issuer, withCookies = true) {
+async function browse(url: string | URL, form?: Record<string, string>, origin = issuer, withCookies = true, accept = "*/*") {
   const publicUrl = new URL(url, issuer);
   assert.equal(publicUrl.origin, issuer);
   const response = await fetch(new URL(publicUrl.pathname + publicUrl.search, oidcInternalOrigin), {
     redirect: "manual",
     headers: {
+      accept,
       cookie: withCookies ? [...browserCookies].map(([key, value]) => `${key}=${value}`).join("; ") : "",
       ...(form && { origin }),
     },
@@ -50,6 +51,18 @@ function location(response: Response, status = 303) {
   const target = response.headers.get("location");
   assert(target);
   return target;
+}
+
+async function submitHtml(path: string, form: Record<string, string>) {
+  const response = await browse(path, form, issuer, true, "text/html");
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type") ?? "", /text\/html/);
+  const html = await response.text();
+  const resume = html.match(/http-equiv="refresh" content="0;url=(\/authorize\/[A-Za-z0-9_-]+)"/)?.[1];
+  assert.ok(resume);
+  assert.equal(resume, path.replace("/interaction/", "/authorize/"));
+  assert.ok(html.includes(`href="${resume}"`));
+  return new URL(resume, issuer).href;
 }
 
 const internalFetch: oidc.CustomFetch = (input, init) => {
@@ -116,11 +129,11 @@ test("built-in OIDC serves live clients, consent, refresh, revocation, and logou
   });
   assert.equal((await browse(login, { action: "login", username: "owner", password: "test-password" }, "https://outside.example.org")).status, 403);
   assert.match(location(await browse(login, { action: "login", username: "owner", password: "wrong" })), /error=credentials$/);
-  const resume = location(await browse(login, { action: "login", username: "OWNER", password: "test-password" }));
+  const resume = await submitHtml(login, { action: "login", username: "OWNER", password: "test-password" });
   assert.match(resume, /^https:\/\/page\.example\.org\/authorize\//);
   const consent = location(await browse(resume));
   assert.equal((await (await browse(consent)).json()).prompt, "consent");
-  const callbackUrl = new URL(location(await browse(location(await browse(consent, { action: "consent" })))));
+  const callbackUrl = new URL(location(await browse(await submitHtml(consent, { action: "consent" }))));
 
   const tokens = await oidc.authorizationCodeGrant(config, callbackUrl, flow.checks);
   assert.equal(tokens.claims()?.preferred_username, "owner");
