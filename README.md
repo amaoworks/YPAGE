@@ -14,28 +14,30 @@
 
 ## 快速部署
 
-使用 Docker Compose 2.23.1 或更新版本，在项目目录运行：
+使用 Docker Compose 2.23.1 或更新版本。部署最新正式版时，把 [docker-compose.ghcr.yml](./docker-compose.ghcr.yml) 保存到部署目录，在该目录运行以下命令。以后更新也使用同一条命令，Compose 会拉取 `ghcr.io/amaoworks/ypage:latest`。
 
 ```bash
-docker compose up -d
+docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-首次启动会构建并启动 YPAGE。Compose 只绑定 `127.0.0.1:3000`。
+从源码部署时，在仓库根目录运行 `docker compose up -d --build`。两种方式默认都绑定 `127.0.0.1:3000`。已有部署在同一目录、同一 Compose 项目名下切换时，会复用 `ypage-data` 数据卷。
 
 1. 在现有反向代理中，用一个 HTTPS 域名转发到 `http://127.0.0.1:3000`。这个域名同时作为 YPAGE 站点地址和 OIDC Issuer。请确保反代设置 `Host`、`X-Forwarded-Proto` 和 `X-Forwarded-For`（例如 Nginx 中的 `proxy_set_header X-Forwarded-For $remote_addr;`），登录限流依赖反代写入的真实客户端 IP。[Nginx 模板](deploy/nginx/ypage.example.conf)
 2. 在服务器本机打开 **http://localhost:3000**，填写站点的 HTTPS 地址和第一个管理员账号，点击「完成初始化」。远程服务器可用 `ssh -L 3000:127.0.0.1:3000 user@server` 从自己的电脑访问初始化页。也可在首次启动前设置私密的 `YPAGE_SETUP_TOKEN`，直接从 YPAGE 的 HTTPS 域名初始化。
 3. 初始化会生成 OIDC 客户端密钥和会话密钥。页面会跳转到 YPAGE 的 HTTPS 地址，使用刚创建的账号登录。初始化入口会在成功后关闭。
 4. 管理员访问 **/admin → 用户管理** 查看账号列表、新增用户、重置密码或移除成员。新用户可立即登录，同一账号也可用于已接入 PASS 的应用。登录用户沿用原有的导航内容管理权限。
 
-**端口和持久化**。可用 Compose 的 `.env` 设置 `YPAGE_PORT`，并将反代指向该端口。普通重启和 `docker compose down` 后再次 `up -d` 均保留账号、域名配置和密钥。账号、客户端和签名密钥存放在 `ypage-data` 卷。后台 JSON 导出只包含导航数据。`docker compose down -v` 会删除数据卷。
+**端口和持久化**。可用部署目录中的 `.env` 设置 `YPAGE_PORT`，并将反代指向该端口。账号、域名配置、客户端和签名密钥都存放在 `ypage-data` 卷，重启或更新容器后仍然保留。后台 JSON 导出只包含导航数据。执行 Compose 的 `down -v` 会删除数据卷。
+
+**局域网和 Tailscale 服务**可以直接使用服务的 HTTP 或 HTTPS 地址。在线状态、网页标题和图标均由容器访问该地址获取，无需登记主机、端口或网段。使用主机名时，容器需要能解析该名称。
 
 **更换公开域名**。先让反代把新域名指到现有本机端口，再传一次新 HTTPS 地址：
 
 ```bash
-YPAGE_PUBLIC_URL=https://new.example.com docker compose up -d
+YPAGE_PUBLIC_URL=https://new.example.com docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-YPAGE 会把新域名保存为站点地址和 OIDC Issuer，并更新自身的 OIDC 回调。账号、导航数据、密钥以及已登记的其他客户端会保留，原 Issuer 的会话与令牌会失效。之后可直接运行 `docker compose up -d`。用户需要重新登录，已接入 SSO 的其他应用需要更新 Issuer。
+源码部署使用相同的环境变量，省略 `-f docker-compose.ghcr.yml`。YPAGE 会把新域名保存为站点地址和 OIDC Issuer，并更新自身的 OIDC 回调。账号、导航数据、密钥以及已登记的其他客户端会保留，原 Issuer 的会话与令牌会失效。后续启动可省略 `YPAGE_PUBLIC_URL`。用户需要重新登录，已接入 SSO 的其他应用需要更新 Issuer。
 
 **使用独立认证域名**。在初始化时填写 YPASS 地址，把站点域名和认证域名都反代到同一个本机端口。[独立认证域名配置示例](deploy/nginx/pass.example.conf)
 
@@ -49,7 +51,7 @@ YPAGE_DB_PATH=data/ypage-dev.db DEV_AUTH_BYPASS=true pnpm dev
 curl http://localhost:3000/api/dashboard
 ```
 
-本地 SQLite 默认位于 `data/ypage.db`。使用 HTTPS 反代并设置 `YPAGE_MANAGED=true` 可调试完整认证流程。使用 `YPAGE_DB_PATH` 可切换数据库文件。调试局域网服务探测时，在环境变量 `PROBE_ALLOWED_PRIVATE_HOSTS` 中以逗号分隔允许访问的 `主机名[:端口]` 或 `IP[:端口]`。
+本地 SQLite 默认位于 `data/ypage.db`。使用 HTTPS 反代并设置 `YPAGE_MANAGED=true` 可调试完整认证流程。使用 `YPAGE_DB_PATH` 可切换数据库文件。
 
 ## 发布镜像
 

@@ -1,0 +1,16 @@
+services:
+  ypage:
+    image: ghcr.io/amaoworks/ypage:latest
+    pull_policy: always
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${YPAGE_PORT:-3000}:3000"
+    environment:
+      YPAGE_MANAGED: "true"
+      YPAGE_PUBLIC_URL: ${YPAGE_PUBLIC_URL:-}
+      YPAGE_SETUP_TOKEN: ${YPAGE_SETUP_TOKEN:-}
+    volumes:
+      - ypage-data:/app/data
+
+volumes:
+  ypage-data:

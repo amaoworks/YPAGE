@@ -23,13 +23,6 @@ async function resolveAddress(url: URL, signal: AbortSignal): Promise<string> {
   const addresses = isIP(hostname)
     ? [{ address: hostname }]
     : await abortable(lookup(hostname, { all: true }), signal);
-  const privateHosts = (process.env.PROBE_ALLOWED_PRIVATE_HOSTS ?? "")
-    .split(",")
-    .map((host) => host.trim().toLowerCase())
-    .filter(Boolean);
-  const defaultPort = url.protocol === "https:" ? "443" : "80";
-  const allowPrivate = privateHosts.includes(url.host) ||
-    (!url.port && privateHosts.includes(`${url.hostname}:${defaultPort}`));
   const isAllowed = (address: string) => {
     const ip = ipaddr.process(address);
     if (ip.toString() === "168.63.129.16" || ip.toString() === "fd00:ec2::254") return false;
@@ -37,7 +30,7 @@ async function resolveAddress(url: URL, signal: AbortSignal): Promise<string> {
     if (range === "unicast") {
       return ip instanceof ipaddr.IPv4 || ip.match(globalIPv6, 3);
     }
-    return allowPrivate && privateRanges.has(range);
+    return privateRanges.has(range);
   };
 
   const candidate = addresses.find(({ address }) => isAllowed(address));

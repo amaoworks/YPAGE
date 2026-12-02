@@ -85,4 +85,4 @@ YPAGE 在一个容器里运行 Next.js Standalone 和内置的 YPASS。SQLite �
 - 备份导出为 `{ version: 1, exportedAt, groups, apps, settings }`。导入时向 `/api/backup/import?mode=replace` 或 `?mode=merge` 直接提交最多 5 MiB 的 JSON 文件。原有的 `{ "mode": "replace", "backup": { ... } }` 格式也受支持。`replace` 完整替换，`merge` 按 UUID 更新或新增记录并保留其他分组和卡片。
 - `GET /api/auth/logout` 清除 YPAGE 会话并跳转至 YPASS 的 `/logout` 确认页。`POST /api/auth/logout` 清除 YPAGE 会话并返回 `{ logoutUrl }`，供客户端导航至确认页。
 
-健康探测、网页标题识别与 Favicon 请求默认只连接公网地址。通过 `PROBE_ALLOWED_PRIVATE_HOSTS` 可以允许指定的内网 `主机名[:端口]` 或 `IP[:端口]`，例如 `nas.lan:8080,10.0.0.5:3000`。跳转目标也会重新检查。Favicon 代理返回识别出的位图或内置 SVG。
+健康探测、网页标题识别与 Favicon 请求由 YPAGE 服务端发起，可直接访问容器网络可达的公网、局域网和 Tailscale 服务。Favicon 代理返回识别出的位图或内置 SVG。

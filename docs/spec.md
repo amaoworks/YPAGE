@@ -4,7 +4,7 @@
 
 ## 1. 核心目标
 
-构建一套面向个人自开发、自部署项目的统一导航主页（**YPAGE**）与统一身份认证中心（**YPASS**，基于 [oidc-provider](https://github.com/panva/node-oidc-provider)），打包为 Docker 镜像并通过 `docker-compose.yml` 一键编排部署。
+构建一套面向个人自开发、自部署项目的统一导航主页（**YPAGE**）与统一身份认证中心（**YPASS**，基于 [oidc-provider](https://github.com/panva/node-oidc-provider)），打包为 Docker 镜像并通过 Docker Compose 部署。
 
 ### 关键场景
 1. **登录即免密跳转**：登录 YPAGE 主页后，点击卡片进入任意已接入 YPASS 的自部署项目，无需重复输入密码。
@@ -22,7 +22,7 @@
 | **无登录功能老项目兜底** | Nginx + `oauth2-proxy`（可选） | 若未来有不想改代码的跨主域小工具，旁挂 `oauth2-proxy` 对接 YPASS OIDC 即可 |
 | **YPAGE 形态与技术栈** | **Next.js (App Router Standalone) + 模块化原生 CSS + Lucide + SQLite** | 前后端一体化单 Docker 镜像（`output: "standalone"`），零多余样式框架依赖，无 CORS 烦恼 |
 | **数据存储** | **SQLite**（挂载 `/app/data/ypage.db`） | 零外部数据库依赖，WAL 模式，支持 JSON 一键导入/导出备份 |
-| **部署编排** | `docker-compose.yml`（单个 YPAGE 容器和数据卷） | 只发布 YPAGE 的本机端口，由宿主机 Nginx 提供 HTTPS，默认站点和认证服务共用一个域名 |
+| **部署编排** | `docker-compose.ghcr.yml` 拉取最新正式版镜像，`docker-compose.yml` 从源码构建 | 只发布 YPAGE 的本机端口，由宿主机 Nginx 提供 HTTPS，默认站点和认证服务共用一个域名 |
 
 ---
 
@@ -58,6 +58,6 @@
 
 ### 5.3 配套运维与交付物
 - `Dockerfile`（Next.js standalone 多阶段最小镜像 + `HEALTHCHECK`）
-- `docker-compose.yml`（单个 YPAGE 容器和数据卷）
+- `docker-compose.yml` 和 `docker-compose.ghcr.yml`（均运行单个 YPAGE 容器并持久化到 `ypage-data` 卷）
 - `deploy/nginx/pass.example.conf` & `deploy/nginx/ypage.example.conf`（跨主域名 HTTPS 反代模板）
 - `docs/oidc-integration-guide.md`（自开发项目接入 YPASS 速查指南）

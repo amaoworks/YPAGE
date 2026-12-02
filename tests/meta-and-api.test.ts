@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { describe, it } from "node:test";
 import { maxBackupBytes } from "@/lib/backup";
 
 process.env.YPAGE_DB_PATH = ":memory:";
 process.env.DEV_AUTH_BYPASS = "true";
 
-const { extractHtmlMeta } = await import("@/lib/meta");
+const { extractHtmlMeta, fetchPageMeta } = await import("@/lib/meta");
 const { formatApiError } = await import("@/lib/client/api");
 const { deleteAccount, passwordResetInput, usernameParam } = await import("@/lib/directory");
 const healthRoute = await import("@/app/api/health/route");
@@ -31,6 +33,18 @@ function jsonReq(url: string, method: string, body?: unknown) {
 }
 
 describe("HTML meta extraction", () => {
+  it("fetches a local service title on an arbitrary port", async () => {
+    await using server = createServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/html" }).end("<title>My NAS</title>");
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const meta = await fetchPageMeta(`http://127.0.0.1:${address.port}/`);
+    assert.equal(meta.title, "My NAS");
+  });
+
   it("extracts title, og:title, and description cleanly", () => {
     const html = `
       <!doctype html>

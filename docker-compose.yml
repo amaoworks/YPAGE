@@ -8,7 +8,6 @@ services:
       YPAGE_MANAGED: "true"
       YPAGE_PUBLIC_URL: ${YPAGE_PUBLIC_URL:-}
       YPAGE_SETUP_TOKEN: ${YPAGE_SETUP_TOKEN:-}
-      PROBE_ALLOWED_PRIVATE_HOSTS: ${PROBE_ALLOWED_PRIVATE_HOSTS:-}
     volumes:
       - ypage-data:/app/data
 
