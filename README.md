@@ -29,6 +29,8 @@ docker compose -f docker-compose.ghcr.yml up -d
 
 **端口和持久化**。可用部署目录中的 `.env` 设置 `YPAGE_PORT`，并将反代指向该端口。账号、域名配置、客户端和签名密钥都存放在 `ypage-data` 卷，重启或更新容器后仍然保留。后台 JSON 导出只包含导航数据。执行 Compose 的 `down -v` 会删除数据卷。
 
+也可以在 Compose 的 `volumes` 中使用 `./data:/app/data`，将数据库保存在部署目录下。容器启动时会按需修正挂载目录和现有 SQLite 文件的权限，再以 `node` 用户运行 YPAGE。如果通过 Compose 的 `user:` 指定了非 root 用户，数据目录需要事先对该用户可写。
+
 **局域网和 Tailscale 服务**可以直接使用服务的 HTTP 或 HTTPS 地址。在线状态、网页标题和图标均由容器访问该地址获取，无需登记主机、端口或网段。使用主机名时，容器需要能解析该名称。
 
 **更换公开域名**。先让反代把新域名指到现有本机端口，再传一次新 HTTPS 地址：
