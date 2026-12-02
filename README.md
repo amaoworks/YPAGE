@@ -57,7 +57,7 @@ curl http://localhost:3000/api/dashboard
 
 ## 发布镜像
 
-在 GitHub 上**发布 Release** 时才会构建镜像并推到 `ghcr.io/amaoworks/ypage`，标签与 Release 的 tag 相同。正式版额外打上 `latest`。只推送 git tag，或只保存 Release 草稿，都不会打包。预发布在点击发布后也会打包，但不会更新 `latest`。
+在 GitHub 上发布 Release 会触发 **Release image** 工作流，将镜像推到 `ghcr.io/amaoworks/ypage`。工作流成功后，正式版的版本标签和 `latest` 指向同一镜像，预发布只使用版本标签。如果最新正式版缺少镜像，可在 GitHub Actions 中打开 **Release image → Run workflow**。手动运行会按最新正式版的 Git 标签重新构建。
 
 ## 相关文档
 
