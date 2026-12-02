@@ -58,11 +58,11 @@ export async function proxy(request: NextRequest) {
     }
     if (pathname !== "/api/health" && pathname !== "/favicon.ico" && !setup?.ready) {
       if (pathname.startsWith("/api/")) return unauthorized();
-      const setupUrl = request.nextUrl.clone();
-      setupUrl.host = request.headers.get("host") ?? setupUrl.host;
-      setupUrl.pathname = "/setup";
-      setupUrl.search = "";
-      return NextResponse.redirect(setupUrl, { status: 302, headers: { "Cache-Control": "no-store" } });
+      // Next.js sends a relative Location for redirects within the request origin.
+      return NextResponse.redirect(new URL("/setup", request.url), {
+        status: 302,
+        headers: { "Cache-Control": "no-store" },
+      });
     }
   }
   if (publicApi.has(pathname) || pathname === "/favicon.ico") return nextWithCsp(pathname);

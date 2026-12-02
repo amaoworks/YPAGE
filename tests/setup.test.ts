@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import "next/dist/server/node-environment-baseline.js";
+import { adapter } from "next/dist/server/web/adapter.js";
 import { NextRequest } from "next/server";
 
 process.env.YPAGE_MANAGED = "true";
@@ -10,10 +12,20 @@ const { installation, invalidateInstallationCache, isDirectoryOwner } = await im
 const { getDb } = await import("../src/lib/db/index.ts");
 const { applyConfiguredPublicUrl } = await import("../src/lib/public-url.ts");
 
-test("first visit reaches setup on the browser's host and port", async () => {
-  const result = await proxy(new NextRequest("http://localhost:3000/", { headers: { host: "localhost:8190" } }));
-  assert.equal(result.status, 302);
-  assert.equal(result.headers.get("Location"), "http://localhost:8190/setup");
+test("first visit redirects to setup on the browser's origin", async () => {
+  for (const [url, host] of [
+    ["https://0.0.0.0:3000/?from=home", "portal.example.org"],
+    ["http://localhost:3000/", "localhost:8190"],
+  ]) {
+    const { response } = await adapter({
+      page: "/proxy",
+      handler: proxy,
+      request: { url, method: "GET", signal: new AbortController().signal, headers: { host } },
+    });
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("Location"), "/setup");
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+  }
 });
 
 test("setup requires an HTTPS issuer", () => {
