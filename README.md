@@ -57,7 +57,7 @@ curl http://localhost:3000/api/dashboard
 
 ## 发布镜像
 
-在 GitHub 上发布 Release 会触发 **Release image** 工作流，将镜像推到 `ghcr.io/amaoworks/ypage`。工作流成功后，正式版的版本标签和 `latest` 指向同一镜像，预发布只使用版本标签。如果最新正式版缺少镜像，可在 GitHub Actions 中打开 **Release image → Run workflow**。手动运行会按最新正式版的 Git 标签重新构建。
+在 GitHub 上发布 Release 会触发 **Release image** 工作流，将镜像推到 `ghcr.io/amaoworks/ypage`。工作流成功后，正式版的版本标签和 `latest` 指向同一镜像，预发布只使用版本标签。如果最新正式版缺少镜像，可在 GitHub Actions 中打开 **Release image → Run workflow**，手动运行会按最新正式版的 Git 标签重新构建。完整发版步骤见 [docs/release.md](./docs/release.md)。
 
 ## 相关文档
 
@@ -66,4 +66,5 @@ curl http://localhost:3000/api/dashboard
 - 架构与 API 设计：[docs/architecture.md](./docs/architecture.md)
 - 内置 OIDC（YPASS）设计规范：[docs/builtin-oidc-spec.md](./docs/builtin-oidc-spec.md)
 - 自开发项目接入 YPASS 指南：[docs/oidc-integration-guide.md](./docs/oidc-integration-guide.md)
+- 发版与镜像发布流程：[docs/release.md](./docs/release.md)
 - 前端风格原型：[docs/mockups/style-2-bento-frosted.html](./docs/mockups/style-2-bento-frosted.html)（早期归档见 [docs/archive/mockups/](./docs/archive/mockups/)）
