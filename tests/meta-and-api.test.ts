@@ -169,7 +169,7 @@ describe("REST API route handlers", () => {
     const dash = await dashboardRoute.GET(jsonReq("http://localhost:3000/api/dashboard", "GET"));
     assert.equal(dash.status, 200);
     const dashBody = (await dash.json()) as { groups: { id: string }[] };
-    assert.ok(dashBody.groups.length >= 1);
+    assert.deepEqual(dashBody.groups, []);
 
     // Unsupported media type returns 415 in Chinese.
     const badCt = await groupsRoute.POST(

@@ -159,10 +159,9 @@ describe("view & search helpers", () => {
 
 describe("SQLite store CRUD, reordering, and backup", () => {
   it("supports group/app CRUD, cross-group reorder, settings, and backup replace/merge", () => {
-    const seededGroups = listGroups();
-    assert.equal(seededGroups.length, 1);
-    assert.equal(formatGroupIcon(seededGroups[0].icon), "💻");
-    assert.equal(listApps().length, 2);
+    assert.equal(listGroups().length, 0);
+    assert.equal(listApps().length, 0);
+    assert.equal(getSettings().siteTitle, "YPAGE");
 
     const g2 = createGroup({ name: "Infra", description: "基础设施", icon: "🛠️" });
     const g3 = createGroup({ name: "Labs", description: "", icon: "" });

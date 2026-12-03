@@ -34,6 +34,10 @@ export default async function InteractionPage({ params, searchParams }: {
   const brand = getSettings().passBrandName;
   if (response.status === 410) {
     return <main className="setup-page"><section className="panel account-panel">
+      <div className="auth-mark" aria-hidden="true">
+        <span className="logo-sq">{(brand.trim()[0] || "Y").toUpperCase()}</span>
+        <span className="auth-mark-label">{brand}</span>
+      </div>
       <h1>认证请求已过期</h1>
       <p className="hint">请返回原应用，重新发起登录。</p>
     </section></main>;
@@ -46,6 +50,10 @@ export default async function InteractionPage({ params, searchParams }: {
   return (
     <main className="setup-page">
       <section className="panel account-panel" aria-labelledby="interaction-title">
+        <div className="auth-mark" aria-hidden="true">
+          <span className="logo-sq">{(brand.trim()[0] || "Y").toUpperCase()}</span>
+          <span className="auth-mark-label">{brand} · SSO</span>
+        </div>
         <h1 id="interaction-title">{login ? `登录 ${brand}` : "确认授权"}</h1>
         <p className="hint">{login ? `登录后继续使用「${interaction.clientName}」` : `「${interaction.clientName}」请求以下权限`}</p>
         <form className="account-form" method="post" action={path}>
@@ -59,7 +67,7 @@ export default async function InteractionPage({ params, searchParams }: {
             {query.error === "credentials" ? <p className="form-error" role="alert">用户名或密码不正确。</p> : null}
             {query.error === "rate_limit" ? <p className="form-error" role="alert">尝试次数过多，请稍后再试。</p> : null}
           </> : (
-            <ul>{[...requestedPermissions].map((item) => <li key={item}>{item}</li>)}</ul>
+            <ul className="consent-list">{[...requestedPermissions].map((item) => <li key={item}>{item}</li>)}</ul>
           )}
           <div className="actions">
             <button className="inv-btn" name="action" value={login ? "login" : "consent"}>{login ? "登录" : "同意授权"}</button>

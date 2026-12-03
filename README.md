@@ -7,10 +7,10 @@
 - **全站强登录保护**：未登录访问页面会启动 YPASS 登录，受保护的 API 返回 `401`（前端自动重定向重新登录）。
 - **跨主域名免密 SSO**：基于标准 OIDC Authorization Code（支持 PKCE）。YPAGE 和业务项目可部署在不同主域名下并复用 YPASS 登录会话。首次接入各客户端时需要确认授权。
 - **单镜像一体化部署**：Next.js、YPASS 和 SQLite 运行在同一个容器，使用一个数据卷。
-- **高效导航体验**：自适应 Bento 玻璃卡片、常用/置顶卡片、`1–9` 快捷键直达、`⌘K / Ctrl+K` 拼音（全拼与首字母）命令搜索、三态主题切换（跟随系统/浅色/深色）与移动端折叠导航。
-- **内置管理与运维工具**：目录页可直接添加分组和项目；管理中心负责排序、站点设置、用户和备份。支持乐观更新拖拽排序、单卡撤销删除、网页标题自动识别、服务在线状态探测、Favicon 自动解析、用户管理、JSON 导入导出备份，以及可立即生效的 OIDC 客户端注册。
+- **高效导航体验**：石纸曜石质感自适应卡片、常用/置顶卡片、`1–9` 快捷键直达、`⌘K / Ctrl+K` 拼音（全拼与首字母）命令搜索、三态主题切换（跟随系统/浅色/深色）与移动端折叠导航。
+- **零预置自由编排**：首次启动保持空白目录，不预置第三方示例网站；目录页可直接新建分组与项目，管理中心负责排序、站点设置、用户和备份。支持乐观更新拖拽排序、单卡撤销删除、网页标题自动识别、服务在线状态探测、Favicon 自动解析、用户管理、JSON 导入导出备份，以及可立即生效的 OIDC 客户端注册。
 
-登录后访问 `/` 进入自适应的玻璃卡片目录，可直接添加分组和项目。`/admin` 管理排序、站点设置、登录用户和 JSON 备份，初始化管理员在 `/oidc` 注册和管理业务应用的 OIDC 客户端。
+登录后访问 `/` 进入自适应导航目录，按需新建分组和项目。`/admin` 管理排序、站点设置、登录用户和 JSON 备份，初始化管理员在 `/oidc` 注册和管理业务应用的 OIDC 客户端。
 
 ## 快速部署
 
@@ -62,9 +62,8 @@ curl http://localhost:3000/api/dashboard
 ## 相关文档
 
 - 需求与总规范：[docs/spec.md](./docs/spec.md)
-- 前端视觉设计规范（Bento Frosted）：[docs/ui-design-spec.md](./docs/ui-design-spec.md)
+- 前端视觉设计规范（Atelier Stone & Machined Obsidian）：[docs/ui-design-spec.md](./docs/ui-design-spec.md)
 - 架构与 API 设计：[docs/architecture.md](./docs/architecture.md)
 - 内置 OIDC（YPASS）设计规范：[docs/builtin-oidc-spec.md](./docs/builtin-oidc-spec.md)
 - 自开发项目接入 YPASS 指南：[docs/oidc-integration-guide.md](./docs/oidc-integration-guide.md)
 - 发版与镜像发布流程：[docs/release.md](./docs/release.md)
-- 前端风格原型：[docs/mockups/style-2-bento-frosted.html](./docs/mockups/style-2-bento-frosted.html)（早期归档见 [docs/archive/mockups/](./docs/archive/mockups/)）

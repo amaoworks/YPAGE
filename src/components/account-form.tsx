@@ -62,6 +62,10 @@ export function AccountForm({
     <>
       {setup ? (
         <>
+          <div className="auth-mark" aria-hidden="true">
+            <span className="logo-sq">Y</span>
+            <span className="auth-mark-label">YPAGE · INITIAL SETUP</span>
+          </div>
           <h1>初始化 YPAGE</h1>
           <p className="hint">填写站点的 HTTPS 地址，并创建第一个管理员账号。</p>
         </>

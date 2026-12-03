@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -103,13 +102,6 @@ const schema = `
 `;
 
 function seed(db: DatabaseSync): void {
-  const now = new Date().toISOString();
-  const groupId = randomUUID();
-  db.prepare(`INSERT INTO groups VALUES (?, ?, ?, ?, ?, ?, ?)`)
-    .run(groupId, "开发工具", "常用开发资源", "💻", 0, now, now);
-  const addApp = db.prepare(`INSERT INTO apps VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  addApp.run(randomUUID(), groupId, "GitHub", "代码托管与协作", "https://github.com/", "favicon", "", 0, 0, null, 1, 0, now, now);
-  addApp.run(randomUUID(), groupId, "MDN Web Docs", "Web 开发参考", "https://developer.mozilla.org/", "favicon", "", 0, 0, null, 1, 1, now, now);
   const addSetting = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)");
   for (const [key, value] of Object.entries(defaultSettings)) {
     addSetting.run(key, JSON.stringify(value));

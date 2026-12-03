@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
-import { Pencil, Pin, Plus } from "lucide-react";
+import { Layers, Pencil, Pin, Plus } from "lucide-react";
 import type { App } from "@/lib/db/schema";
 import { apiSend } from "@/lib/client/api";
 import type { Probe, StatusPhase } from "@/lib/portal-types";
@@ -32,7 +32,7 @@ import { usePortal } from "@/components/portal-context";
 import { openTarget } from "@/components/shell";
 import { Field } from "@/components/ui/field";
 
-const accents = ["c-indigo", "c-sky", "c-slate", "c-emerald", "c-rose", "c-amber"];
+const accents = ["t-terracotta", "t-sage", "t-ochre", "t-slate", "t-bronze", "t-plum"];
 
 function accentClass(key: string): string {
   let hash = 0;
@@ -192,63 +192,83 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
     <div className="page">
       <div className="hero">
         <div>
+          <div className="hero-eyebrow">
+            <span className="hero-eyebrow-dot" aria-hidden="true" />
+            <span>{data.settings.siteTitle}</span>
+            <span aria-hidden="true">·</span>
+            <span>{data.oidc.brandName}</span>
+          </div>
           <h1 className="hero-title">欢迎回来，{displayName(data.user)}</h1>
           <p className="hero-sub">{data.settings.siteSubtitle || `已通过 ${data.oidc.brandName} 登录`}</p>
         </div>
-        <div className="stat-chips">
-          <span className="chip"><span className={`dot ${tone}`} />{summary}</span>
-          {ssoCount > 0 ? (
-            <Link href="/oidc" className="chip"><span className="dot sso" />{ssoCount} 个已接入 SSO</Link>
-          ) : null}
-          {data.settings.showHealthStatus ? (
-            <button type="button" className="chip" onClick={() => void forceRefresh()} disabled={refreshing}>
-              {refreshing ? "正在刷新" : "刷新状态"}
-            </button>
-          ) : null}
-        </div>
+        {totalApps > 0 ? (
+          <div className="stat-chips">
+            {data.settings.showHealthStatus && probed.length > 0 ? (
+              <span className="chip"><span className={`dot ${tone}`} />{summary}</span>
+            ) : (
+              <span className="chip">{data.groups.length} 分组 · {totalApps} 项目</span>
+            )}
+            {ssoCount > 0 ? (
+              <Link href="/oidc" className="chip"><span className="dot sso" />{ssoCount} 个已接入 SSO</Link>
+            ) : null}
+            {data.settings.showHealthStatus && probed.length > 0 ? (
+              <button type="button" className="chip" onClick={() => void forceRefresh()} disabled={refreshing}>
+                {refreshing ? "正在刷新" : "刷新状态"}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
-      <div className="seg-row">
-      <div className="seg-tabs" role="tablist" aria-label="分组" onKeyDown={handleTabKey}>
-        <button
-          type="button"
-          role="tab"
-          id="tab-all"
-          aria-selected={activeGroup === "all"}
-          tabIndex={activeGroup === "all" ? 0 : -1}
-          className={activeGroup === "all" ? "seg-tab active" : "seg-tab"}
-          onClick={() => selectGroup("all")}
-        >
-          全部 {totalApps}
-        </button>
-        {data.groups.map((group) => (
-          <button
-            key={group.id}
-            type="button"
-            role="tab"
-            id={`tab-${group.id}`}
-            aria-selected={activeGroup === group.id}
-            tabIndex={activeGroup === group.id ? 0 : -1}
-            className={activeGroup === group.id ? "seg-tab active" : "seg-tab"}
-            onClick={() => selectGroup(group.id)}
-          >
-            {group.name} {group.apps.length}
+      {data.groups.length > 0 ? (
+        <div className="seg-row">
+          <div className="seg-tabs" role="tablist" aria-label="分组" onKeyDown={handleTabKey}>
+            <button
+              type="button"
+              role="tab"
+              id="tab-all"
+              aria-selected={activeGroup === "all"}
+              tabIndex={activeGroup === "all" ? 0 : -1}
+              className={activeGroup === "all" ? "seg-tab active" : "seg-tab"}
+              onClick={() => selectGroup("all")}
+            >
+              <span>全部</span>
+              <span className="seg-count">{totalApps}</span>
+            </button>
+            {data.groups.map((group) => (
+              <button
+                key={group.id}
+                type="button"
+                role="tab"
+                id={`tab-${group.id}`}
+                aria-selected={activeGroup === group.id}
+                tabIndex={activeGroup === group.id ? 0 : -1}
+                className={activeGroup === group.id ? "seg-tab active" : "seg-tab"}
+                onClick={() => selectGroup(group.id)}
+              >
+                <span>{group.name}</span>
+                <span className="seg-count">{group.apps.length}</span>
+              </button>
+            ))}
+          </div>
+          <button type="button" className="seg-tab seg-add" onClick={() => openGroupEditor(null)}>
+            <Plus size={14} strokeWidth={1.8} aria-hidden="true" />
+            新建分组
           </button>
-        ))}
-      </div>
-      <button type="button" className="seg-tab seg-add" onClick={() => openGroupEditor(null)}>
-        <Plus size={14} strokeWidth={1.8} aria-hidden="true" />
-        新建分组
-      </button>
-      </div>
+        </div>
+      ) : null}
 
       <main className="catalog-main">
         {quickApps.length > 0 ? (
           <section className="group-section" aria-labelledby="group-quick">
             <div className="group-head">
-              <div>
-                <h2 className="group-title" id="group-quick">常用与置顶</h2>
+              <div className="group-head-lead">
+                <span className="group-index" aria-hidden="true">PIN</span>
+                <div>
+                  <h2 className="group-title" id="group-quick">常用与置顶</h2>
+                </div>
               </div>
+              <span className="group-head-rule" aria-hidden="true" />
               <span className="section-actions">
                 {hasRecentOnly ? (
                   <button type="button" className="link-subtle" onClick={clearRecent}>
@@ -278,27 +298,46 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
         ) : null}
 
         {data.groups.length === 0 ? (
-          <div className="bento-grid">
-            <button type="button" className="bento-card bento-add" onClick={() => openGroupEditor(null)}>
-              <span className="squircle squircle-plain"><Plus size={18} strokeWidth={1.8} aria-hidden="true" /></span>
-              <span className="bento-name">新建分组</span>
-              <span className="bento-desc">先建一个分组，再把网站加进去。</span>
-            </button>
-          </div>
+          <section className="empty-stage" aria-labelledby="empty-stage-title">
+            <div className="empty-stage-inner">
+              <span className="empty-emblem" aria-hidden="true">
+                <Layers size={22} strokeWidth={1.65} />
+              </span>
+              <span className="mono">EMPTY WORKSPACE</span>
+              <h2 className="empty-title" id="empty-stage-title">从第一个分组开始</h2>
+              <p className="empty-desc">
+                页面不预置任何默认网站。按项目、环境或用途创建分组，再把你的自部署服务与常用地址加进来。
+              </p>
+              <div className="empty-actions">
+                <button type="button" className="inv-btn" onClick={() => openGroupEditor(null)}>
+                  <Plus size={14} strokeWidth={2} aria-hidden="true" />
+                  新建分组
+                </button>
+                <Link href="/admin?tab=backup" className="text-btn">
+                  导入备份
+                </Link>
+              </div>
+            </div>
+          </section>
         ) : null}
 
-        {visible.map((group) => {
+        {visible.map((group, groupIndex) => {
           const groupIcon = formatGroupIcon(group.icon);
+          const indexLabel = String(groupIndex + 1).padStart(2, "0");
           return (
             <section key={group.id} className="group-section" aria-labelledby={`group-${group.id}`}>
               <div className="group-head">
-                <div>
-                  <h2 className="group-title" id={`group-${group.id}`}>
-                    {groupIcon ? `${groupIcon} ` : ""}
-                    {group.name}
-                  </h2>
-                  {group.description ? <p className="group-desc">{group.description}</p> : null}
+                <div className="group-head-lead">
+                  <span className="group-index" aria-hidden="true">{indexLabel}</span>
+                  <div>
+                    <h2 className="group-title" id={`group-${group.id}`}>
+                      {groupIcon ? `${groupIcon} ` : ""}
+                      {group.name}
+                    </h2>
+                    {group.description ? <p className="group-desc">{group.description}</p> : null}
+                  </div>
                 </div>
+                <span className="group-head-rule" aria-hidden="true" />
                 <span className="section-actions">
                   <button type="button" className="link-subtle" onClick={() => openGroupEditor(group)}>
                     编辑分组
@@ -441,14 +480,14 @@ function AddAppCard({
 
   return (
     <form className="bento-card bento-add" onSubmit={(event) => void quickAdd(event)}>
-      <div>
-        <div className="bento-top">
-          <span className="squircle squircle-plain">
-            <Plus size={18} strokeWidth={1.8} aria-hidden="true" />
-          </span>
+      <div className="bento-add-head">
+        <span className="squircle squircle-plain">
+          <Plus size={16} strokeWidth={1.8} aria-hidden="true" />
+        </span>
+        <div style={{ minWidth: 0 }}>
+          <div className="bento-name">快速添加</div>
+          <p className="bento-desc">粘贴网址到「{groupName}」</p>
         </div>
-        <div className="bento-name">添加项目</div>
-        <p className="bento-desc">贴上网址，加入「{groupName}」。</p>
       </div>
       <Field label="地址 URL">
         <input
@@ -473,7 +512,7 @@ function AddAppCard({
           className="text-btn"
           onClick={() => onOpenEditor(url.trim() || undefined)}
         >
-          更多选项
+          完整编辑
         </button>
       </div>
     </form>

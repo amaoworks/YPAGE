@@ -13,7 +13,7 @@ const day = 86400;
 
 function logoutPage(title: string, content = "") {
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>
-<style>body{font:1rem system-ui;color:#172036;background:#f4f6fa;min-height:95vh;display:grid;place-items:center}main{max-width:32rem;padding:2rem;border:1px solid #d7ddeb;border-radius:1rem;background:white}button{font:inherit;padding:.5rem 1rem}</style></head>
+<style>:root{color-scheme:light dark;--bg:#f1ede6;--card:#faf8f4;--ink:#191714;--muted:#6c655c;--line:rgba(28,24,19,.1);--btn:#1c1916;--btn-ink:#f7f4ee;--dot:#c84b24}@media(prefers-color-scheme:dark){:root{--bg:#0d0d0c;--card:#1a1917;--ink:#f3efe8;--muted:#948d83;--line:rgba(255,248,236,.1);--btn:#f1ece2;--btn-ink:#141311;--dot:#e86d44}}*{box-sizing:border-box}body{margin:0;font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif;color:var(--ink);background:var(--bg);min-height:100dvh;display:grid;place-items:center;padding:24px 16px}main{width:min(420px,100%);padding:28px;border:1px solid var(--line);border-radius:18px;background:var(--card);box-shadow:0 14px 36px -12px rgba(0,0,0,.18)}h1{margin:0 0 8px;font-size:19px;letter-spacing:-.025em;display:flex;align-items:center;gap:9px}h1::before{content:"";width:7px;height:7px;border-radius:999px;background:var(--dot)}p{margin:0 0 18px;color:var(--muted)}button{font:inherit;font-weight:600;padding:9px 16px;border:none;border-radius:9px;background:var(--btn);color:var(--btn-ink);cursor:pointer}</style></head>
 <body><main><h1>${title}</h1>${content}</main></body></html>`;
 }
 
