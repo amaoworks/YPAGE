@@ -53,18 +53,6 @@ function location(response: Response, status = 303) {
   return target;
 }
 
-async function submitHtml(path: string, form: Record<string, string>) {
-  const response = await browse(path, form, issuer, true, "text/html");
-  assert.equal(response.status, 200);
-  assert.match(response.headers.get("content-type") ?? "", /text\/html/);
-  const html = await response.text();
-  const resume = html.match(/http-equiv="refresh" content="0;url=(\/authorize\/[A-Za-z0-9_-]+)"/)?.[1];
-  assert.ok(resume);
-  assert.equal(resume, path.replace("/interaction/", "/authorize/"));
-  assert.ok(html.includes(`href="${resume}"`));
-  return new URL(resume, issuer).href;
-}
-
 const internalFetch: oidc.CustomFetch = (input, init) => {
   const url = new URL(input);
   assert.equal(url.origin, issuer);
@@ -101,9 +89,10 @@ test("built-in OIDC serves live clients, consent, refresh, revocation, and logou
   assert.deepEqual(listClients(), []);
 
   const input = clientInput.parse({ name: "Notes", redirectUris: [callback], postLogoutRedirectUris: [logoutCallback] });
+  assert.equal(clientInput.safeParse({ name: "LAN Tool", redirectUris: ["http://192.168.1.50:8080/callback"] }).success, true);
   const client = registerClient(input);
   assert.match(client.clientSecret, /^[a-f0-9]{64}$/);
-  assert(!("clientSecret" in listClients()[0]));
+  assert.equal(listClients()[0].clientSecret, client.clientSecret);
   const config = await oidc.discovery(new URL(issuer), client.clientId,
     { client_secret: client.clientSecret, id_token_signed_response_alg: "RS256" },
     oidc.ClientSecretPost(client.clientSecret),
@@ -119,7 +108,7 @@ test("built-in OIDC serves live clients, consent, refresh, revocation, and logou
   const noPkce = new URL(flow.url);
   noPkce.searchParams.delete("code_challenge");
   noPkce.searchParams.delete("code_challenge_method");
-  assert.equal(new URL(location(await browse(noPkce))).searchParams.get("error"), "invalid_request");
+  assert.match(location(await browse(noPkce)), /^\/interaction\//);
 
   const login = location(await browse(flow.url));
   assert.match(login, /^\/interaction\//);
@@ -129,11 +118,11 @@ test("built-in OIDC serves live clients, consent, refresh, revocation, and logou
   });
   assert.equal((await browse(login, { action: "login", username: "owner", password: "test-password" }, "https://outside.example.org")).status, 403);
   assert.match(location(await browse(login, { action: "login", username: "owner", password: "wrong" })), /error=credentials$/);
-  const resume = await submitHtml(login, { action: "login", username: "OWNER", password: "test-password" });
+  const resume = location(await browse(login, { action: "login", username: "OWNER", password: "test-password" }, issuer, true, "text/html"));
   assert.match(resume, /^https:\/\/page\.example\.org\/authorize\//);
   const consent = location(await browse(resume));
   assert.equal((await (await browse(consent)).json()).prompt, "consent");
-  const callbackUrl = new URL(location(await browse(await submitHtml(consent, { action: "consent" }))));
+  const callbackUrl = new URL(location(await browse(location(await browse(consent, { action: "consent" }, issuer, true, "text/html")))));
 
   const tokens = await oidc.authorizationCodeGrant(config, callbackUrl, flow.checks);
   assert.equal(tokens.claims()?.preferred_username, "owner");

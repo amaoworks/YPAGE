@@ -8,6 +8,7 @@ process.env.YPAGE_DB_PATH = ":memory:";
 process.env.DEV_AUTH_BYPASS = "true";
 
 const { extractHtmlMeta, fetchPageMeta } = await import("@/lib/meta");
+const { getFavicon } = await import("@/lib/favicon");
 const { formatApiError } = await import("@/lib/client/api");
 const { deleteAccount, passwordResetInput, usernameParam } = await import("@/lib/directory");
 const healthRoute = await import("@/app/api/health/route");
@@ -43,6 +44,26 @@ describe("HTML meta extraction", () => {
     assert.ok(address && typeof address === "object");
     const meta = await fetchPageMeta(`http://127.0.0.1:${address.port}/`);
     assert.equal(meta.title, "My NAS");
+  });
+
+  it("downloads SVG favicons directly instead of falling back", async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>';
+    await using server = createServer((req, res) => {
+      if (req.url === "/icon.svg") {
+        res.writeHead(200, { "Content-Type": "image/svg+xml" }).end(svg);
+      } else {
+        res.writeHead(200, { "Content-Type": "text/html" })
+          .end('<html><head><link rel="icon" type="image/svg+xml" href="/icon.svg"></head></html>');
+      }
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const icon = await getFavicon(`http://127.0.0.1:${address.port}/`);
+    assert.equal(icon.type, "image/svg+xml");
+    assert.equal(icon.isFallback, undefined);
+    assert.equal(Buffer.from(icon.body).toString("utf-8"), svg);
   });
 
   it("extracts title, og:title, and description cleanly", () => {

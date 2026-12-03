@@ -65,7 +65,6 @@ const fieldLabels: Record<string, string> = {
   issuer: "认证地址",
   redirectUris: "回调地址",
   postLogoutRedirectUris: "登出后跳转地址",
-  token: "初始化口令",
 };
 
 function hasChinese(text: string): boolean {

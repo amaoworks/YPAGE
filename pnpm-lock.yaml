@@ -8,9 +8,6 @@ importers:
 
   .:
     dependencies:
-      ipaddr.js:
-        specifier: 2.5.0
-        version: 2.5.0
       jose:
         specifier: 6.2.18
         version: 6.2.18
@@ -419,10 +416,6 @@ packages:
 
   inherits@2.0.4:
     resolution: {integrity: sha512-k/vGaX4/Yla3WzyMCvTQOXYeIHvqOKtnqBduzTHpzpQZzAskKMhZ2K+EnBiSM9zGSoIFeMpXKxa4dYeZIQqewQ==}
-
-  ipaddr.js@2.5.0:
-    resolution: {integrity: sha512-aq+t5NAc+cS6rZQQVWC2x98CPqGtKKTMDd4Gaodv0wShnItdKg/51djkGJ1hqH+Oy0ivDftCbSLCQob8zso01w==}
-    engines: {node: '>= 10'}
 
   jose@6.2.18:
     resolution: {integrity: sha512-doV4thUwgkrycJH4yLeqwTGIIZphHl+pk7CPReuMIhYhncmgzdko85MaCG4YQFTxqMFr1/oEH32tZuKKovcDEg==}
@@ -915,8 +908,6 @@ snapshots:
       toidentifier: 1.0.1
 
   inherits@2.0.4: {}
-
-  ipaddr.js@2.5.0: {}
 
   jose@6.2.18: {}
 

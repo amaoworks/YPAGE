@@ -25,7 +25,7 @@ YPAGE 在一个容器里运行 Next.js Standalone 和内置的 YPASS。SQLite �
 - **初始化与缓存**：首次部署通过 `/setup` 和 `POST /api/setup` 创建唯一管理员。`GET /api/setup/status` 返回认证服务就绪状态。初始化完成后会在内存中缓存 `installation` 记录（启动时修改公开域名或首次写入后失效），避免每个请求重复查询 SQLite。
 - **账号管理**：`GET / POST /api/directory/users` 与 `PATCH / DELETE /api/directory/users/:username` 仅接受初始化管理员的会话，初始化管理员账号受删除保护。重置密码或删除用户会撤销该用户的会话与授权。
 - **API 路径**：除初始化、就绪状态、`/api/health`、公开 OIDC 协议端点、登录、回调和登出外，所有 `/api/*` 均通过中间件与路由层 `requireApiAuth()` 双重拦截，未登录返回 `401 Unauthorized`（前端统一自动跳转重新登录）。
-- **响应安全头**：`next.config.ts` 全局设置 `X-Frame-Options`、`X-Content-Type-Options`、`Referrer-Policy` 和 `Permissions-Policy`；`src/proxy.ts` 为 YPAGE 自身响应附加 `Content-Security-Policy`，OIDC 协议端点和 `/api/favicon` 使用各自的响应头。
+- **响应安全头**：`next.config.ts` 全局设置 `X-Frame-Options`、`X-Content-Type-Options`、`Referrer-Policy` 和 `Permissions-Policy`；`/api/favicon` 额外附加沙箱 CSP（`default-src 'none'; sandbox`）。
 - **本地开发便捷模式**：仅当 `NODE_ENV !== "production"` 且 `DEV_AUTH_BYPASS=true` 时允许跳过 OIDC 调试界面；生产环境会忽略该开关。
 
 ## 3. SQLite 数据模型 (`src/lib/db/index.ts`)
@@ -48,7 +48,7 @@ YPAGE 在一个容器里运行 Next.js Standalone 和内置的 YPASS。SQLite �
 | 方法与路径 | 说明 | 鉴权 |
 | :--- | :--- | :--- |
 | `GET /api/health` | Docker 容器健康检查（探测 SQLite 连通性） | 公开 |
-| `POST /api/setup` | 首次网页初始化（校验本机来源或初始化口令） | 初始化窗口期 |
+| `POST /api/setup` | 首次网页初始化，成功后关闭 | 初始化窗口期 |
 | `GET /api/setup/status` | 查询是否已初始化 | 公开 |
 | `GET /api/auth/login` | 发起 OIDC PKCE 登录跳转 | 公开 |
 | `GET /api/auth/callback` | OIDC 回调换取 Token 并签发 Session Cookie | 公开 |
@@ -64,7 +64,7 @@ YPAGE 在一个容器里运行 Next.js Standalone 和内置的 YPASS。SQLite �
 | `GET / PATCH /api/settings` | 读取 / 更新站点全局设置 | 需登录 |
 | `GET /api/status` | 并发探测已开启健康检查的服务在线状态（`healthCheckIntervalSec` 控制 TTL，默认 30 秒，`?force=true` 强刷） | 需登录 |
 | `GET /api/favicon?url=...` | 轻量服务端 Favicon 代理与 SVG 兜底 | 需登录 |
-| `GET /api/meta?url=...` | 轻量服务端网页标题与描述识别（复用 SSRF 防护探测层） | 需登录 |
+| `GET /api/meta?url=...` | 轻量服务端网页标题与描述识别 | 需登录 |
 | `GET /api/backup/export` | 导出完整 JSON 快照（分组、卡片、设置） | 需登录 |
 | `POST /api/backup/import` | Zod 校验后事务导入 JSON 备份（支持 `replace` / `merge` 模式） | 需登录 |
 | `GET / POST /api/directory/users` | 列出 / 创建登录账号 | 仅初始化管理员 |
@@ -85,4 +85,4 @@ YPAGE 在一个容器里运行 Next.js Standalone 和内置的 YPASS。SQLite �
 - 备份导出为 `{ version: 1, exportedAt, groups, apps, settings }`。导入时向 `/api/backup/import?mode=replace` 或 `?mode=merge` 直接提交最多 5 MiB 的 JSON 文件。原有的 `{ "mode": "replace", "backup": { ... } }` 格式也受支持。`replace` 完整替换，`merge` 按 UUID 更新或新增记录并保留其他分组和卡片。
 - `GET /api/auth/logout` 清除 YPAGE 会话并跳转至 YPASS 的 `/logout` 确认页。`POST /api/auth/logout` 清除 YPAGE 会话并返回 `{ logoutUrl }`，供客户端导航至确认页。
 
-健康探测、网页标题识别与 Favicon 请求由 YPAGE 服务端发起，可直接访问容器网络可达的公网、局域网和 Tailscale 服务。Favicon 代理返回识别出的位图或内置 SVG。
+健康探测、网页标题识别与 Favicon 请求由 YPAGE 服务端直接发起，可直接访问容器网络可达的公网、局域网和 Tailscale 服务。Favicon 代理返回识别出的图标（含 SVG 与常见位图）或内置兜底 SVG。

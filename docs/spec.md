@@ -30,7 +30,7 @@
 
 - **全站强登录保护**：导航卡片不区分公开/私密，**全部必须登录后可见**。
 - **路由拦截**：未登录访问 `/`、`/admin` 等任意页面直接 302 跳转至 `/api/auth/login`，拉起 YPASS OIDC (Authorization Code + PKCE `S256` + `state` + `nonce`) 登录流程；未登录访问 `/api/*`（除 `/api/health`、初始化、登录、回调和登出）统一返回 `401 Unauthorized`，前端收到 401 自动重定向重新登录。
-- **Session 管理与安全头**：服务端签发 `HttpOnly + Secure + SameSite=Lax` JWT Cookie，绝不向前端暴露 `OIDC_CLIENT_SECRET`；响应默认附加 `CSP`、`X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy` 与 `Permissions-Policy`。
+- **Session 管理与安全头**：服务端签发 `HttpOnly + Secure + SameSite=Lax` JWT Cookie，绝不向前端暴露 `OIDC_CLIENT_SECRET`；响应默认附加 `X-Frame-Options: DENY`、`X-Content-Type-Options: nosniff`、`Referrer-Policy` 与 `Permissions-Policy`，`/api/favicon` 附加沙箱 CSP。
 
 ---
 
@@ -54,7 +54,7 @@
 - **站点设置**：站点标题、副标题、认证品牌、默认主题、健康检查开关与间隔。
 - **用户管理**（初始化管理员可见）：查看登录账号、创建登录用户、重置密码与删除非管理员成员。
 - **数据备份**：一键导出完整 JSON 快照、拖拽或选择文件校验后导入恢复（支持覆盖 / 合并模式）。
-- **YPASS 客户端管理（`/oidc`）**：展示 Issuer 和 Discovery，支持即时注册客户端、修改回调、跳过授权确认、轮换密钥或删除。密钥只在注册和轮换时显示。
+- **YPASS 客户端管理（`/oidc`）**：展示 Issuer 和 Discovery，支持即时注册客户端、修改回调、跳过授权确认、随时查看凭据、轮换密钥或删除。
 
 ### 5.3 配套运维与交付物
 - `Dockerfile`（Next.js standalone 多阶段最小镜像 + `HEALTHCHECK`）

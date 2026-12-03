@@ -12,33 +12,6 @@ const publicApi = new Set([
   "/api/auth/logout",
 ]);
 
-function buildCsp(): string {
-  const scriptSrc =
-    process.env.NODE_ENV === "production"
-      ? "script-src 'self' 'unsafe-inline'"
-      : "script-src 'self' 'unsafe-inline' 'unsafe-eval'";
-  return [
-    "default-src 'self'",
-    scriptSrc,
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https: http:",
-    "font-src 'self'",
-    "connect-src 'self'",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-  ].join("; ");
-}
-
-function nextWithCsp(pathname: string): NextResponse {
-  const response = NextResponse.next();
-  if (pathname !== "/api/favicon") {
-    response.headers.set("Content-Security-Policy", buildCsp());
-  }
-  return response;
-}
-
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   if (managed) {
@@ -48,13 +21,11 @@ export async function proxy(request: NextRequest) {
         return NextResponse.rewrite(new URL(pathname + search, oidcInternalOrigin));
       }
       if (interactionPath.test(pathname)) {
-        const response = nextWithCsp(pathname);
-        response.headers.set("Referrer-Policy", "same-origin");
-        return response;
+        return NextResponse.next();
       }
     }
     if (pathname === "/setup" || pathname === "/api/setup" || pathname === "/api/setup/status") {
-      return nextWithCsp(pathname);
+      return NextResponse.next();
     }
     if (pathname !== "/api/health" && pathname !== "/favicon.ico" && !setup?.ready) {
       if (pathname.startsWith("/api/")) return unauthorized();
@@ -65,7 +36,7 @@ export async function proxy(request: NextRequest) {
       });
     }
   }
-  if (publicApi.has(pathname) || pathname === "/favicon.ico") return nextWithCsp(pathname);
+  if (publicApi.has(pathname) || pathname === "/favicon.ico") return NextResponse.next();
   const user = await getCurrentSession(request.cookies.get(sessionCookie)?.value ?? null);
   if (!user) {
     if (pathname === "/api" || pathname.startsWith("/api/")) return unauthorized();
@@ -74,7 +45,7 @@ export async function proxy(request: NextRequest) {
     response.headers.set("Cache-Control", "private, no-store");
     return response;
   }
-  return nextWithCsp(pathname);
+  return NextResponse.next();
 }
 
 export const config = {

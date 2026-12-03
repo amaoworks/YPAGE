@@ -7,7 +7,6 @@ import { Field } from "@/components/ui/field";
 type SetupProps = {
   site?: string;
   fixedSite: boolean;
-  token: boolean;
 };
 
 type StatusMessage = {
@@ -99,11 +98,6 @@ export function AccountForm({
                   />
                 </Field>
               </details>
-            ) : null}
-            {setup.token ? (
-              <Field label="初始化口令">
-                <input type="password" name="token" required autoComplete="off" />
-              </Field>
             ) : null}
           </>
         ) : null}

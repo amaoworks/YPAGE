@@ -8,7 +8,6 @@ services:
     environment:
       YPAGE_MANAGED: "true"
       YPAGE_PUBLIC_URL: ${YPAGE_PUBLIC_URL:-}
-      YPAGE_SETUP_TOKEN: ${YPAGE_SETUP_TOKEN:-}
     volumes:
       - ypage-data:/app/data
 

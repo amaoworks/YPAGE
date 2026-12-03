@@ -12,7 +12,7 @@ export default function SetupPage() {
   const site = configuredPublicUrl();
   return (
     <main className="setup-page">
-      <AccountForm setup={{ site, fixedSite: Boolean(site), token: Boolean(process.env.YPAGE_SETUP_TOKEN) }} />
+      <AccountForm setup={{ site, fixedSite: Boolean(site) }} />
     </main>
   );
 }

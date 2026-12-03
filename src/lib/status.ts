@@ -17,11 +17,11 @@ async function check(url: string): Promise<Check> {
   try {
     const signal = AbortSignal.timeout(4000);
     const head = await probe(url, "HEAD", signal);
-    head.response.destroy();
+    void head.response.body?.cancel().catch(() => {});
     httpStatus = head.status;
     if (httpStatus === 405 || httpStatus === 501) {
       const get = await probe(url, "GET", signal);
-      get.response.destroy();
+      void get.response.body?.cancel().catch(() => {});
       httpStatus = get.status;
     }
   } catch {

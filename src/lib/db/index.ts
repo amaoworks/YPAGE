@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, mkdirSync, openSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { defaultSettings } from "./schema";
@@ -122,8 +122,7 @@ export function getDb(): DatabaseSync {
   if (connection.ypageDb) return connection.ypageDb;
   const path = process.env.YPAGE_DB_PATH || resolve("data", "ypage.db");
   if (path !== ":memory:") {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    closeSync(openSync(/* turbopackIgnore: true */ path, "a", 0o600));
+    mkdirSync(dirname(path), { recursive: true });
   }
   const db = new DatabaseSync(path);
   try {

@@ -8,10 +8,9 @@ import type { OidcClient } from "../portal-types";
 
 const callback = z.string().trim().min(1).max(2048).refine((value) => {
   const url = URL.parse(value);
-  const loopback = url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  return /^https?:\/\//i.test(value) && url && (url.protocol === "https:" || (url.protocol === "http:" && loopback)) &&
+  return /^https?:\/\//i.test(value) && url && ["http:", "https:"].includes(url.protocol) &&
     !url.username && !url.password && !value.includes("#") && !/[\\\s]/.test(value);
-}, "请填写完整的 HTTPS 地址。本地回调可使用 HTTP localhost，地址不能包含片段或凭据");
+}, "请填写完整的 HTTP 或 HTTPS 回调地址，不能包含片段或凭据");
 
 const callbacks = z.array(callback).max(20).transform((values) => [...new Set(values)]);
 export const clientInput = z.strictObject({
@@ -37,6 +36,7 @@ type ClientRow = {
 function publicClient(row: ClientRow): OidcClient {
   return {
     clientId: row.client_id,
+    clientSecret: row.client_secret,
     name: row.name,
     redirectUris: JSON.parse(row.redirect_uris),
     postLogoutRedirectUris: JSON.parse(row.post_logout_redirect_uris),
@@ -65,7 +65,7 @@ export function registerClient(input: z.infer<typeof clientInput>) {
       token_endpoint_auth_method, skip_consent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(clientId, clientSecret, input.name, JSON.stringify(input.redirectUris),
     JSON.stringify(input.postLogoutRedirectUris), input.tokenEndpointAuthMethod, Number(input.skipConsent), new Date().toISOString());
-  return { ...publicClient(requireClient(clientId)), clientSecret };
+  return publicClient(requireClient(clientId));
 }
 
 export function editClient(clientId: string, input: z.infer<typeof clientInput>) {
@@ -94,7 +94,7 @@ export function rotateClientSecret(clientId: string) {
       throw new ApiError(404, "not_found", "客户端不存在");
     }
     revokeClient(clientId);
-    return { ...publicClient(requireClient(clientId)), clientSecret };
+    return publicClient(requireClient(clientId));
   });
 }
 

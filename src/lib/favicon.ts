@@ -19,12 +19,19 @@ const fallback: FoundIcon = {
   isFallback: true,
 };
 
-function iconType(body: Buffer): string | undefined {
+function iconType(body: Buffer, contentType?: string | null): string | undefined {
   if (body.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "image/png";
   if (body.subarray(0, 4).equals(Buffer.from([0, 0, 1, 0]))) return "image/x-icon";
   if (body.subarray(0, 3).equals(Buffer.from([255, 216, 255]))) return "image/jpeg";
   if (["GIF87a", "GIF89a"].includes(body.toString("ascii", 0, 6))) return "image/gif";
   if (body.toString("ascii", 0, 4) === "RIFF" && body.toString("ascii", 8, 12) === "WEBP") return "image/webp";
+  const head = body.subarray(0, 1024).toString("utf-8").trimStart();
+  if (
+    (contentType?.toLowerCase().includes("image/svg+xml") || /^(?:<\?xml|<!doctype\s+svg|<!--|<svg)/i.test(head)) &&
+    /<svg[\s>]/i.test(head)
+  ) {
+    return "image/svg+xml";
+  }
 }
 
 type IconCandidate = { href: string; priority: number };
@@ -33,14 +40,10 @@ function collectIcons(node: Node, out: IconCandidate[]): void {
   if ("tagName" in node && node.tagName === "link") {
     const rel = node.attrs.find(({ name }) => name === "rel")?.value.toLowerCase().split(/\s+/) ?? [];
     const href = node.attrs.find(({ name }) => name === "href")?.value?.trim();
-    const type = node.attrs.find(({ name }) => name === "type")?.value?.toLowerCase() ?? "";
     const isIcon = rel.includes("icon");
     const isApple = rel.includes("apple-touch-icon") || rel.includes("apple-touch-icon-precomposed");
     if (href && (isIcon || isApple) && !rel.includes("mask-icon")) {
-      const looksSvg = type.includes("svg") || /\.svg(?:[?#]|$)/i.test(href);
-      // Prefer raster standard icons over apple-touch-icons, and deprioritize SVGs (unsupported by raster sniff).
-      const priority = looksSvg ? 3 : isIcon ? 0 : 1;
-      out.push({ href, priority });
+      out.push({ href, priority: isIcon ? 0 : 1 });
     }
   }
   if ("childNodes" in node) {
@@ -51,12 +54,12 @@ function collectIcons(node: Node, out: IconCandidate[]): void {
 async function downloadIcon(url: string, signal: AbortSignal): Promise<FoundIcon | undefined> {
   try {
     const { response, status } = await probe(url, "GET", signal);
-    if (status < 200 || status >= 300 || Number(response.headers["content-length"]) > maxIconBytes) {
-      response.destroy();
+    if (status < 200 || status >= 300 || Number(response.headers.get("content-length")) > maxIconBytes) {
+      void response.body?.cancel().catch(() => {});
       return;
     }
     const bytes = await readUpTo(response, maxIconBytes);
-    const type = iconType(bytes);
+    const type = iconType(bytes, response.headers.get("content-type"));
     if (type) return { body: new Uint8Array(bytes), type };
   } catch {
     return;
@@ -70,13 +73,12 @@ async function fetchFavicon(rawUrl: string): Promise<FoundIcon> {
   try {
     const { response, status, url } = await probe(target.href, "GET", signal);
     target = url;
-    if (status >= 200 && status < 300 && response.headers["content-type"]?.toLowerCase().includes("text/html")) {
+    if (status >= 200 && status < 300 && response.headers.get("content-type")?.toLowerCase().includes("text/html")) {
       const html = await readUpTo(response, 96 * 1024, true);
       const found: IconCandidate[] = [];
       collectIcons(parse(html.toString("utf-8")), found);
       found.sort((left, right) => left.priority - right.priority);
       for (const item of found) {
-        if (item.priority >= 3) continue;
         try {
           const resolved = new URL(item.href, target);
           if (resolved.protocol === "http:" || resolved.protocol === "https:") {
@@ -87,7 +89,7 @@ async function fetchFavicon(rawUrl: string): Promise<FoundIcon> {
         }
       }
     } else {
-      response.destroy();
+      void response.body?.cancel().catch(() => {});
     }
   } catch {
     // The default icon path may still be available.

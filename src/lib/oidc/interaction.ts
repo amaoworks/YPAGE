@@ -1,41 +1,29 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { isIP } from "node:net";
 import { errors, type InteractionResults, type Provider } from "oidc-provider";
 import { authenticate, usernameParam } from "../directory";
 import type { OidcInteraction } from "../portal-types";
-import { oidcRoutes } from "./paths";
 
-const attemptWindow = 5 * 60_000;
-const attempts = new Map<string, { count: number; expires: number }>();
-const submitting = new Set<string>();
-let verifying = 0;
+const failureWindowMs = 5 * 60_000;
+const maxFailures = 10;
+const failures = new Map<string, { count: number; expires: number }>();
 
-export function purgeLoginAttempts(now = Date.now()) {
-  for (const [key, value] of attempts) {
-    if (value.expires <= now) attempts.delete(key);
+function isRateLimited(username: string, now = Date.now()) {
+  const entry = failures.get(username);
+  if (!entry) return false;
+  if (entry.expires <= now) {
+    failures.delete(username);
+    return false;
   }
+  return entry.count >= maxFailures;
 }
 
-function takeAttempt(key: string, limit: number, now: number) {
-  const attempt = attempts.get(key);
-  if (attempt && attempt.expires > now) {
-    if (attempt.count >= limit) return false;
-    attempt.count++;
-    return true;
+function recordFailure(username: string, now = Date.now()) {
+  const entry = failures.get(username);
+  if (entry && entry.expires > now) {
+    entry.count++;
+  } else {
+    failures.set(username, { count: 1, expires: now + failureWindowMs });
   }
-  attempts.set(key, { count: 1, expires: now + attemptWindow });
-  return true;
-}
-
-function allowLogin(request: IncomingMessage, username: string) {
-  // The outer reverse proxy sets this header from the socket's client address.
-  const header = request.headers["x-forwarded-for"];
-  const forwarded = (Array.isArray(header) ? header.at(-1) : header)?.split(",").at(-1)?.trim();
-  const ip = forwarded && isIP(forwarded) ? forwarded : request.socket.remoteAddress;
-  const now = Date.now();
-  if (attempts.size >= 10_000) purgeLoginAttempts(now);
-  return verifying < 8 && attempts.size < 10_000 &&
-    takeAttempt(`ip:${ip}`, 30, now) && takeAttempt(`login:${ip}:${username}`, 8, now);
 }
 
 async function readForm(request: IncomingMessage) {
@@ -68,29 +56,14 @@ function stringArray(value: unknown): string[] {
 export async function handleInteraction(provider: Provider, request: IncomingMessage, response: ServerResponse, path: string, uid: string) {
   response.setHeader("Cache-Control", "no-store");
   const posting = request.method === "POST";
-  if (posting && (request.headers.origin !== provider.issuer || request.headers["sec-fetch-site"] === "cross-site")) {
+  if (posting && (request.headers["sec-fetch-site"] === "cross-site" || (request.headers.origin && request.headers.origin !== provider.issuer))) {
     return reply(response, 403);
   }
   if (!posting && request.method !== "GET") return reply(response, 405);
-  if (posting && submitting.has(uid)) return reply(response, 409);
-  if (posting) submitting.add(uid);
 
   async function finish(result: InteractionResults, mergeWithLastSubmission = false) {
     const resume = await provider.interactionResult(request, response, result, { mergeWithLastSubmission });
-    if (!request.headers.accept?.includes("text/html")) {
-      response.writeHead(303, { Location: resume }).end();
-      return;
-    }
-    // End the form submission on the issuer. The subsequent GET can follow the
-    // provider's redirect to the client while the password form stays same-origin.
-    const path = `${oidcRoutes.authorization}/${uid}`;
-    if (new URL(path, provider.issuer).href !== resume) throw new Error("Unexpected OIDC resume URL");
-    response.writeHead(200, {
-      "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-      "Referrer-Policy": "no-referrer",
-    });
-    response.end(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=${path}"><title>继续登录</title></head><body><a href="${path}">继续返回应用</a></body></html>`);
+    response.writeHead(303, { Location: resume }).end();
   }
 
   try {
@@ -119,15 +92,13 @@ export async function handleInteraction(provider: Provider, request: IncomingMes
       const username = usernameParam.safeParse(form.get("username"));
       const password = form.get("password");
       if (!username.success || !password || password.length > 256) return retry(response, path, "credentials");
-      if (!allowLogin(request, username.data)) return retry(response, path, "rate_limit");
-      verifying++;
-      let accountId: string | undefined;
-      try {
-        accountId = await authenticate(username.data, password);
-      } finally {
-        verifying--;
+      if (isRateLimited(username.data)) return retry(response, path, "rate_limit");
+      const accountId = await authenticate(username.data, password);
+      if (!accountId) {
+        recordFailure(username.data);
+        return retry(response, path, "credentials");
       }
-      if (!accountId) return retry(response, path, "credentials");
+      failures.delete(username.data);
       await finish({ login: { accountId, amr: ["pwd"] } });
       return;
     }
@@ -143,7 +114,5 @@ export async function handleInteraction(provider: Provider, request: IncomingMes
   } catch (error) {
     if (error instanceof errors.OIDCProviderError) return reply(response, 410);
     throw error;
-  } finally {
-    if (posting) submitting.delete(uid);
   }
 }

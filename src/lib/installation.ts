@@ -42,7 +42,3 @@ export function isDirectoryOwner(user: { username?: string } | null) {
   const setup = installation();
   return Boolean(setup?.ready && user?.username && user.username.toLowerCase() === setup.owner);
 }
-
-export function isLocalHostname(host: string) {
-  return ["localhost", "127.0.0.1", "[::1]"].includes(host) || host.endsWith(".localhost");
-}

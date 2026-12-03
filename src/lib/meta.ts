@@ -56,8 +56,8 @@ export async function fetchPageMeta(rawUrl: string): Promise<PageMeta> {
   const signal = AbortSignal.timeout(4000);
   try {
     const { response, status } = await probe(rawUrl, "GET", signal);
-    if (status < 200 || status >= 300 || !response.headers["content-type"]?.toLowerCase().includes("text/html")) {
-      response.destroy();
+    if (status < 200 || status >= 300 || !response.headers.get("content-type")?.toLowerCase().includes("text/html")) {
+      void response.body?.cancel().catch(() => {});
       return { title: "", description: "" };
     }
     const html = await readUpTo(response, 96 * 1024, true);

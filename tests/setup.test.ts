@@ -28,11 +28,13 @@ test("first visit redirects to setup on the browser's origin", async () => {
   }
 });
 
-test("setup requires an HTTPS issuer", () => {
+test("setup requires an HTTPS origin and accepts IPs or local hostnames", () => {
   const input = { site: "https://home.example.org", issuer: "https://pass.example.org", username: "owner", password: "test-password" };
   assert.equal(setupInput.safeParse(input).success, true);
   assert.equal(setupInput.parse({ ...input, issuer: undefined }).issuer, input.site);
   assert.equal(setupInput.parse({ ...input, issuer: input.site }).issuer, input.site);
+  assert.equal(setupInput.safeParse({ ...input, site: "https://192.168.1.10", issuer: undefined }).success, true);
+  assert.equal(setupInput.safeParse({ ...input, site: "https://nas", issuer: undefined }).success, true);
   assert.equal(setupInput.safeParse({ ...input, issuer: undefined, site: "bad-url" }).success, false);
   assert.equal(setupInput.safeParse({ ...input, issuer: "http://127.0.0.1:3001" }).success, false);
 });
@@ -54,21 +56,15 @@ test("a shared domain forwards only protocol endpoints and keeps portal APIs pri
   }
 });
 
-test("first owner claim is local or token-protected, then closes for everyone", () => {
-  const request = (host: string) => new Request("https://" + host, { headers: { host, origin: "https://" + host } });
-  assert.doesNotThrow(() => assertSetupAccess(request("localhost:3000")));
-  assert.throws(() => assertSetupAccess(request("portal.example.org")), /SSH/);
-  process.env.YPAGE_SETUP_TOKEN = "test-token";
+test("setup stays open until the first install, then closes", () => {
+  assert.doesNotThrow(() => assertSetupAccess());
+  getDb().prepare("INSERT INTO installation VALUES (1, ?, ?, ?, ?, ?, 1)")
+    .run("https://home.example.org", "https://pass.example.org", "owner", "client-test", "session-test");
   try {
-    assert.throws(() => assertSetupAccess(request("portal.example.org"), "incorrect"), /口令/);
-    assert.doesNotThrow(() => assertSetupAccess(request("portal.example.org"), "test-token"));
-    getDb().prepare("INSERT INTO installation VALUES (1, ?, ?, ?, ?, ?, 1)")
-      .run("https://home.example.org", "https://pass.example.org", "owner", "client-test", "session-test");
-    assert.throws(() => assertSetupAccess(request("localhost"), "test-token"), /关闭/);
+    assert.throws(() => assertSetupAccess(), /关闭/);
     assert.equal(isDirectoryOwner({ username: "member" }), false);
     assert.equal(isDirectoryOwner({ username: "owner" }), true);
   } finally {
-    delete process.env.YPAGE_SETUP_TOKEN;
     getDb().exec("DELETE FROM installation");
   }
 });
@@ -121,7 +117,7 @@ test("a configured public URL updates both origins and clears issuer sessions", 
   }
 });
 
-test("proxy attaches CSP to interactive pages and routes a separate issuer", async () => {
+test("proxy routes a separate issuer and leaves interactive pages without blocking CSP", async () => {
   const db = getDb();
   db.prepare("INSERT INTO installation VALUES (1, ?, ?, ?, ?, ?, 1)")
     .run("https://home.example.org", "https://pass.example.org", "owner", "client-test", "session-test");
@@ -133,17 +129,14 @@ test("proxy attaches CSP to interactive pages and routes a separate issuer", asy
     assert.equal(passResp.headers.get("x-middleware-rewrite"), "http://127.0.0.1:3001/.well-known/openid-configuration");
     const interaction = "/interaction/abcdefghijklmnopqrstuvwxyz";
     const page = await proxy(issuerRequest(interaction));
-    assert.equal(page.headers.get("referrer-policy"), "same-origin");
-    assert.match(page.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
-    assert.match(page.headers.get("content-security-policy") ?? "", /form-action 'self'/);
+    assert.equal(page.headers.get("content-security-policy"), null);
     assert.equal((await proxy(issuerRequest(interaction, "POST"))).headers.get("x-middleware-rewrite"), "http://127.0.0.1:3001" + interaction);
 
     const healthResp = await proxy(new NextRequest("https://home.example.org/api/health", { headers: { host: "home.example.org" } }));
-    assert.match(healthResp.headers.get("content-security-policy") ?? "", /default-src 'self'/);
-    assert.match(healthResp.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
+    assert.equal(healthResp.status, 200);
 
     const setupResp = await proxy(new NextRequest("https://home.example.org/setup", { headers: { host: "home.example.org" } }));
-    assert.match(setupResp.headers.get("content-security-policy") ?? "", /object-src 'none'/);
+    assert.equal(setupResp.status, 200);
   } finally {
     db.exec("DELETE FROM installation");
   }

@@ -5,7 +5,7 @@ import { ConfirmDialog, type ConfirmState } from "@/components/admin/confirm-dia
 import { usePortal } from "@/components/portal-context";
 import { Field } from "@/components/ui/field";
 import { apiSend, copyText } from "@/lib/client/api";
-import type { OidcClient, OidcClientCredentials } from "@/lib/portal-types";
+import type { OidcClient } from "@/lib/portal-types";
 import { envTemplate, suggestCallbackUrl } from "@/lib/view";
 
 const clientsPath = "/api/oidc/clients";
@@ -82,7 +82,7 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
   const [selectedAppId, setSelectedAppId] = useState(initialAppId ?? "");
   const [registered, setRegistered] = useState(clients ?? []);
   const [editing, setEditing] = useState<string>();
-  const [credentials, setCredentials] = useState<OidcClientCredentials>();
+  const [credentials, setCredentials] = useState<OidcClient>();
   const [confirm, setConfirm] = useState<ConfirmState>();
   const [copied, setCopied] = useState("");
   const credentialsPanel = useRef<HTMLElement>(null);
@@ -109,6 +109,7 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
   function edit(client: OidcClient, input: ClientInput) {
     return apiSend<{ client: OidcClient }>(`${clientsPath}/${client.clientId}`, "PUT", input).then(({ client: result }) => {
       setRegistered((items) => items.map((item) => item.clientId === result.clientId ? result : item));
+      setCredentials((current) => current?.clientId === result.clientId ? result : current);
       setEditing(undefined);
     });
   }
@@ -133,7 +134,8 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
       body: `「${client.name}」的旧密钥、授权和令牌会立即失效。请在业务应用中更新密钥。`,
       label: "轮换密钥",
       async run() {
-        const result = await apiSend<{ client: OidcClientCredentials }>(`${clientsPath}/${client.clientId}/secret`, "POST");
+        const result = await apiSend<{ client: OidcClient }>(`${clientsPath}/${client.clientId}/secret`, "POST");
+        setRegistered((items) => items.map((item) => item.clientId === result.client.clientId ? result.client : item));
         setCredentials(result.client);
       },
     });
@@ -155,7 +157,7 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
           {credentials ? (
             <section className="settings oidc-credentials" aria-live="polite" tabIndex={-1} ref={credentialsPanel}>
               <h2>「{credentials.name}」的接入凭据</h2>
-              <p className="note">密钥只显示这一次，请复制到业务应用的服务端配置。</p>
+              <p className="note">复制下方配置到业务应用的服务端环境变量。</p>
               <div className="code-block"><pre className="code-mono">{envTemplate(data.oidc, credentials)}</pre></div>
               <div className="actions">
                 <button type="button" className="text-btn" onClick={() => setCredentials(undefined)}>关闭</button>
@@ -177,10 +179,9 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
               name: selected.name,
               redirectUris: [suggestCallbackUrl(selected.url)],
             } : undefined} submitLabel="注册" onSubmit={async (input) => {
-              const { client: result } = await apiSend<{ client: OidcClientCredentials }>(clientsPath, "POST", input);
-              const { clientSecret, ...client } = result;
-              setRegistered((items) => [client, ...items]);
-              setCredentials({ ...client, clientSecret });
+              const { client: result } = await apiSend<{ client: OidcClient }>(clientsPath, "POST", input);
+              setRegistered((items) => [result, ...items]);
+              setCredentials(result);
               setSelectedAppId("");
             }} />
           </section>
@@ -199,6 +200,7 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
                         <ul>{client.redirectUris.map((uri) => <li key={uri}>{uri}</li>)}</ul>
                         <p className="note">{client.skipConsent ? "跳过授权确认" : "需要授权确认"} · {client.tokenEndpointAuthMethod}</p>
                         <div className="actions">
+                          <button type="button" className="text-btn" onClick={() => setCredentials(client)}>查看凭据</button>
                           <button type="button" className="text-btn" onClick={() => setEditing(client.clientId)}>编辑</button>
                           <button type="button" className="text-btn" onClick={() => rotate(client)}>轮换密钥</button>
                           <button type="button" className="text-btn danger-btn" onClick={() => remove(client)}>删除</button>

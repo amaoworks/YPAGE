@@ -41,6 +41,7 @@ export type StatusPhase = "off" | "loading" | "ready" | "error";
 
 export type OidcClient = {
   clientId: string;
+  clientSecret: string;
   name: string;
   redirectUris: string[];
   postLogoutRedirectUris: string[];
@@ -48,8 +49,6 @@ export type OidcClient = {
   skipConsent: boolean;
   createdAt: string;
 };
-
-export type OidcClientCredentials = OidcClient & { clientSecret: string };
 
 export type OidcInteraction = {
   clientName: string;

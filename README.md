@@ -5,7 +5,7 @@
 ## 核心特性
 
 - **全站强登录保护**：未登录访问页面会启动 YPASS 登录，受保护的 API 返回 `401`（前端自动重定向重新登录）。
-- **跨主域名免密 SSO**：基于 OIDC Authorization Code + PKCE。YPAGE 和业务项目可部署在不同主域名下并复用 YPASS 登录会话。首次接入各客户端时需要确认授权。
+- **跨主域名免密 SSO**：基于标准 OIDC Authorization Code（支持 PKCE）。YPAGE 和业务项目可部署在不同主域名下并复用 YPASS 登录会话。首次接入各客户端时需要确认授权。
 - **单镜像一体化部署**：Next.js、YPASS 和 SQLite 运行在同一个容器，使用一个数据卷。
 - **高效导航体验**：自适应 Bento 玻璃卡片、常用/置顶卡片、`1–9` 快捷键直达、`⌘K / Ctrl+K` 拼音（全拼与首字母）命令搜索、三态主题切换（跟随系统/浅色/深色）与移动端折叠导航。
 - **内置管理与运维工具**：目录页可直接添加分组和项目；管理中心负责排序、站点设置、用户和备份。支持乐观更新拖拽排序、单卡撤销删除、网页标题自动识别、服务在线状态探测、Favicon 自动解析、用户管理、JSON 导入导出备份，以及可立即生效的 OIDC 客户端注册。
@@ -22,8 +22,8 @@ docker compose -f docker-compose.ghcr.yml up -d
 
 从源码部署时，在仓库根目录运行 `docker compose up -d --build`。两种方式默认都绑定 `127.0.0.1:3000`。已有部署在同一目录、同一 Compose 项目名下切换时，会复用 `ypage-data` 数据卷。
 
-1. 在现有反向代理中，用一个 HTTPS 域名转发到 `http://127.0.0.1:3000`。这个域名同时作为 YPAGE 站点地址和 OIDC Issuer。请确保反代设置 `Host`、`X-Forwarded-Proto` 和 `X-Forwarded-For`（例如 Nginx 中的 `proxy_set_header X-Forwarded-For $remote_addr;`），登录限流依赖反代写入的真实客户端 IP。[Nginx 模板](deploy/nginx/ypage.example.conf)
-2. 在服务器本机打开 **http://localhost:3000**，填写站点的 HTTPS 地址和第一个管理员账号，点击「完成初始化」。远程服务器可用 `ssh -L 3000:127.0.0.1:3000 user@server` 从自己的电脑访问初始化页。也可在首次启动前设置私密的 `YPAGE_SETUP_TOKEN`，直接从 YPAGE 的 HTTPS 域名初始化。
+1. 在现有反向代理中，用一个 HTTPS 地址转发到 `http://127.0.0.1:3000`。这个地址同时作为 YPAGE 站点地址和 OIDC Issuer。请确保反代设置 `Host` 和 `X-Forwarded-Proto`。[Nginx 模板](deploy/nginx/ypage.example.conf)
+2. 打开反代后的 HTTPS 地址，填写站点地址和第一个管理员账号，点击「完成初始化」。
 3. 初始化会生成 OIDC 客户端密钥和会话密钥。页面会跳转到 YPAGE 的 HTTPS 地址，使用刚创建的账号登录。初始化入口会在成功后关闭。
 4. 管理员访问 **/admin → 用户管理** 查看账号列表、新增用户、重置密码或移除成员。新用户可立即登录，同一账号也可用于已接入 PASS 的应用。登录用户沿用原有的导航内容管理权限。
 
@@ -31,7 +31,7 @@ docker compose -f docker-compose.ghcr.yml up -d
 
 也可以在 Compose 的 `volumes` 中使用 `./data:/app/data`，将数据库保存在部署目录下。容器启动时会按需修正挂载目录和现有 SQLite 文件的权限，再以 `node` 用户运行 YPAGE。如果通过 Compose 的 `user:` 指定了非 root 用户，数据目录需要事先对该用户可写。
 
-**局域网和 Tailscale 服务**可以直接使用服务的 HTTP 或 HTTPS 地址。在线状态、网页标题和图标均由容器访问该地址获取，无需登记主机、端口或网段。使用主机名时，容器需要能解析该名称。
+**局域网和 Tailscale 服务**可以直接使用服务的 HTTP 或 HTTPS 地址。在线状态、网页标题和图标（含 SVG 与常见位图）均由容器直接访问获取，无需登记主机、端口或网段；YPASS 客户端回调同样支持局域网与 Tailscale 的 HTTP 地址。使用主机名时，容器需要能解析该名称。
 
 **更换公开域名**。先让反代把新域名指到现有本机端口，再传一次新 HTTPS 地址：
 

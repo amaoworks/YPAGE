@@ -5,7 +5,7 @@ import { findUser } from "../directory";
 import { installation, managed, type Installation } from "../installation";
 import { SqliteAdapter, purgeExpiredPayloads } from "./adapter";
 import { skipsConsent } from "./clients";
-import { handleInteraction, purgeLoginAttempts } from "./interaction";
+import { handleInteraction } from "./interaction";
 import { loadSigningKeys } from "./keys";
 import { interactionPath, isOidcEndpoint, oidcInternalOrigin, oidcRoutes } from "./paths";
 
@@ -32,7 +32,7 @@ function createProvider(setup: Installation) {
     // The portal and other clients can read approved profile claims from the ID token.
     conformIdTokenClaims: false,
     responseTypes: ["code"],
-    pkce: { required: () => true },
+    pkce: { required: () => false },
     scopes: [...oidcScope.split(" "), "offline_access"],
     claims: { openid: ["sub"], profile: ["name", "preferred_username"], email: ["email"], groups: ["groups"] },
     findAccount: (_ctx, sub) => {
@@ -137,7 +137,6 @@ export function startOidcServer() {
       server.off("error", reject);
       const cleanup = setInterval(() => {
         purgeExpiredPayloads();
-        purgeLoginAttempts();
       }, 60_000);
       cleanup.unref();
       server.unref();

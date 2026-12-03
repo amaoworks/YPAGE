@@ -6,7 +6,7 @@
 
 ## 注册客户端
 
-用初始化管理员账号打开 `/oidc`，填写应用名称和实际回调地址。回调地址逐行填写，登录请求中的地址必须与登记值完全一致。注册后立即生效，密钥只在注册和轮换时显示一次。
+用初始化管理员账号打开 `/oidc`，填写应用名称和实际回调地址。回调地址逐行填写（支持 HTTPS 以及局域网 / Tailscale 的 HTTP 地址），登录请求中的地址必须与登记值完全一致。注册后立即生效，管理员可随时在列表中点击「查看凭据」复制配置。
 
 已有 YPASS 登录会话的用户可以直接进入授权确认。受信任的应用可在客户端设置中开启「跳过授权确认」。轮换密钥或删除客户端会撤销该客户端的授权、访问令牌和刷新令牌。
 
@@ -14,7 +14,7 @@
 
 在业务应用的服务端填入 `/oidc` 提供的 Issuer、Client ID、Client Secret 和 Scope。Discovery 为 `<issuer>/.well-known/openid-configuration`。
 
-- 使用 Authorization Code 和 PKCE `S256`，生成并验证 `state` 与 `nonce`。
+- 推荐使用 Authorization Code + PKCE `S256`（也兼容仅使用 `client_secret` 的服务端应用），并生成验证 `state` 与 `nonce`。
 - 默认客户端认证方式为 `client_secret_post`，可在客户端设置切换为 `client_secret_basic`。
 - 默认 Scope 为 `openid profile email groups`。需要刷新令牌时，再申请 `offline_access` 并带上 `prompt=consent`。
 - 如需退出时回到业务应用，先登记登出后跳转地址，再向 Discovery 中的 `end_session_endpoint` 发起标准 OIDC 登出。
@@ -62,7 +62,7 @@ oauth.register(
 ```
 
 #### 4. 没有登录功能的静态/老旧小工具（Nginx + `oauth2-proxy`）
-无需修改应用代码即可通过 `oauth2-proxy` 接入 YPASS。注册客户端时选择 `client_secret_basic`，并在 oauth2-proxy 中开启 PKCE：
+无需修改应用代码即可通过 `oauth2-proxy` 接入 YPASS。注册客户端时选择 `client_secret_basic`（推荐同时开启 PKCE）：
 - `--provider=oidc`
 - `--oidc-issuer-url=https://pass.domain-a.com`
 - `--client-id=<clientId>`

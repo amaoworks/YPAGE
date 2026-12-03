@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { appOrigin, devAuthBypass } from "@/lib/config";
 import { getCurrentSession } from "@/lib/auth/session";
 
 export class ApiError extends Error {
@@ -30,29 +29,11 @@ export function unauthorized(): Response {
   return json({ error: { code: "unauthorized", message: "请先登录" } }, 401);
 }
 
-function isAllowedDevOrigin(origin: string, request: Request): boolean {
-  try {
-    const parsed = new URL(origin);
-    const localHost = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
-    const requestHost = request.headers.get("host");
-    return localHost && Boolean(requestHost) && parsed.host === requestHost &&
-      (parsed.protocol === "http:" || parsed.protocol === "https:");
-  } catch {
-    return false;
-  }
-}
-
 export function assertSameOrigin(request: Request): void {
   const origin = request.headers.get("origin");
-  if (origin) {
-    if (devAuthBypass && isAllowedDevOrigin(origin, request)) {
-      // Allow local dev browser origin even when .env defines a production YPAGE_URL.
-    } else {
-      const expectedOrigin = devAuthBypass && !process.env.YPAGE_URL?.trim()
-        ? `${new URL(request.url).protocol}//${request.headers.get("host")}`
-        : appOrigin();
-      if (origin !== expectedOrigin) throw new ApiError(403, "forbidden", "不允许的请求来源");
-    }
+  const host = request.headers.get("host");
+  if (origin && host && URL.parse(origin)?.host !== host) {
+    throw new ApiError(403, "forbidden", "不允许的请求来源");
   }
   if (request.headers.get("sec-fetch-site") === "cross-site") {
     throw new ApiError(403, "forbidden", "不允许跨站请求");
@@ -61,11 +42,10 @@ export function assertSameOrigin(request: Request): void {
 
 export function api<Args extends unknown[]>(
   handler: (request: Request, ...args: Args) => Response | Promise<Response>,
-  options?: { setup: true },
 ) {
   return async (request: Request, ...args: Args): Promise<Response> => {
     try {
-      if (!options?.setup && !["GET", "HEAD", "OPTIONS"].includes(request.method)) assertSameOrigin(request);
+      if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) assertSameOrigin(request);
       return await handler(request, ...args);
     } catch (error) {
       if (error instanceof ApiError) {
@@ -101,33 +81,16 @@ export async function readJson(request: Request, limit = 64 * 1024): Promise<unk
   if (mediaType !== "application/json") {
     throw new ApiError(415, "unsupported_media_type", "请求体需要为 application/json");
   }
-
-  const tooLarge = () => new ApiError(413, "payload_too_large", "请求内容超过大小限制");
-  const malformed = () => new ApiError(400, "invalid_json", "请求体不是有效的 JSON");
-
-  if (Number(request.headers.get("content-length")) > limit) throw tooLarge();
-  const reader = request.body?.getReader();
-  if (!reader) throw malformed();
-
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let bytes = 0;
-  let raw = "";
+  if (Number(request.headers.get("content-length")) > limit) {
+    throw new ApiError(413, "payload_too_large", "请求内容超过大小限制");
+  }
+  const raw = await request.text();
+  if (Buffer.byteLength(raw) > limit) {
+    throw new ApiError(413, "payload_too_large", "请求内容超过大小限制");
+  }
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > limit) {
-        void reader.cancel().catch(() => {});
-        throw tooLarge();
-      }
-      raw += decoder.decode(chunk.value, { stream: true });
-    }
-    return JSON.parse(raw + decoder.decode()) as unknown;
-  } catch (error) {
-    if (error instanceof ApiError) throw error;
-    throw malformed();
-  } finally {
-    reader.releaseLock();
+    return JSON.parse(raw) as unknown;
+  } catch {
+    throw new ApiError(400, "invalid_json", "请求体不是有效的 JSON");
   }
 }

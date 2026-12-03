@@ -1,4 +1,3 @@
-import { isIP } from "node:net";
 import { z } from "zod";
 import { getDb, transaction } from "./db/index";
 import { installation, invalidateInstallationCache, managed } from "./installation";
@@ -12,17 +11,12 @@ export const httpsOrigin = z.string().transform((value, ctx) => {
   return url.origin;
 });
 
-export function hasIssuerDomain(origin: string) {
-  const host = new URL(origin).hostname;
-  return host.includes(".") && !isIP(host);
-}
-
 export function configuredPublicUrl() {
   const value = process.env.YPAGE_PUBLIC_URL?.trim();
   if (!managed || !value) return undefined;
   const parsed = httpsOrigin.safeParse(value);
-  if (!parsed.success || !hasIssuerDomain(parsed.data)) {
-    throw new Error("YPAGE_PUBLIC_URL must be an HTTPS origin with a domain name");
+  if (!parsed.success) {
+    throw new Error("YPAGE_PUBLIC_URL must be an HTTPS origin");
   }
   return parsed.data;
 }

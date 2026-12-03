@@ -232,41 +232,44 @@ describe("SQLite store CRUD, reordering, and backup", () => {
 });
 
 describe("assertSameOrigin CSRF protection", () => {
-  it("allows matching YPAGE_URL origin and blocks cross-site requests", () => {
-    const prevUrl = process.env.YPAGE_URL;
-    process.env.YPAGE_URL = "https://home.example.com";
-    try {
-      const okReq = new Request("https://home.example.com/api/groups", {
-        method: "POST",
-        headers: {
-          host: "home.example.com",
-          origin: "https://home.example.com",
-          "sec-fetch-site": "same-origin",
-        },
-      });
-      assert.doesNotThrow(() => assertSameOrigin(okReq));
+  it("allows same-host origins (including alternate hostnames) and blocks cross-site requests", () => {
+    const okReq = new Request("https://home.example.com/api/groups", {
+      method: "POST",
+      headers: {
+        host: "home.example.com",
+        origin: "https://home.example.com",
+        "sec-fetch-site": "same-origin",
+      },
+    });
+    assert.doesNotThrow(() => assertSameOrigin(okReq));
 
-      const badOriginReq = new Request("https://home.example.com/api/groups", {
-        method: "POST",
-        headers: {
-          host: "home.example.com",
-          origin: "https://evil.example.com",
-          "sec-fetch-site": "cross-site",
-        },
-      });
-      assert.throws(() => assertSameOrigin(badOriginReq), /不允许的请求来源/);
+    const altHostReq = new Request("https://ypage.tailnet.ts.net/api/groups", {
+      method: "POST",
+      headers: {
+        host: "ypage.tailnet.ts.net",
+        origin: "https://ypage.tailnet.ts.net",
+        "sec-fetch-site": "same-origin",
+      },
+    });
+    assert.doesNotThrow(() => assertSameOrigin(altHostReq));
 
-      const crossSiteNoOrigin = new Request("https://home.example.com/api/groups", {
-        method: "POST",
-        headers: {
-          host: "home.example.com",
-          "sec-fetch-site": "cross-site",
-        },
-      });
-      assert.throws(() => assertSameOrigin(crossSiteNoOrigin), /不允许跨站请求/);
-    } finally {
-      if (prevUrl === undefined) delete process.env.YPAGE_URL;
-      else process.env.YPAGE_URL = prevUrl;
-    }
+    const badOriginReq = new Request("https://home.example.com/api/groups", {
+      method: "POST",
+      headers: {
+        host: "home.example.com",
+        origin: "https://evil.example.com",
+        "sec-fetch-site": "cross-site",
+      },
+    });
+    assert.throws(() => assertSameOrigin(badOriginReq), /不允许的请求来源/);
+
+    const crossSiteNoOrigin = new Request("https://home.example.com/api/groups", {
+      method: "POST",
+      headers: {
+        host: "home.example.com",
+        "sec-fetch-site": "cross-site",
+      },
+    });
+    assert.throws(() => assertSameOrigin(crossSiteNoOrigin), /不允许跨站请求/);
   });
 });

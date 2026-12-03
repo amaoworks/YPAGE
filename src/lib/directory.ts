@@ -3,8 +3,8 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { getDb, transaction } from "./db/index";
 import { ApiError } from "./http/api";
-import { installation, invalidateInstallationCache, isLocalHostname, managed } from "./installation";
-import { hasIssuerDomain, httpsOrigin } from "./public-url";
+import { installation, invalidateInstallationCache, managed } from "./installation";
+import { httpsOrigin } from "./public-url";
 
 export const usernameParam = z
   .string()
@@ -22,12 +22,7 @@ export const accountInput = passwordResetInput.extend({
 });
 
 export const setupInput = accountInput
-  .extend({ site: httpsOrigin, issuer: httpsOrigin.optional(), token: z.string().optional() })
-  .superRefine(({ issuer, site }, ctx) => {
-    if (!hasIssuerDomain(issuer ?? site)) {
-      ctx.addIssue({ code: "custom", path: [issuer ? "issuer" : "site"], message: "认证地址需要使用 HTTPS 域名" });
-    }
-  })
+  .extend({ site: httpsOrigin, issuer: httpsOrigin.optional() })
   .transform((input) => ({ ...input, issuer: input.issuer ?? input.site }));
 
 export type DirectoryUser = {
@@ -64,23 +59,8 @@ export async function authenticate(username: string, password: string) {
   if (valid && user && findUser(user.id)?.password_hash === user.password_hash) return user.id;
 }
 
-export function assertSetupAccess(request: Request, token?: string) {
+export function assertSetupAccess() {
   if (!managed || installation()?.ready) throw new ApiError(409, "setup_closed", "初始化入口已关闭");
-  const origin = URL.parse(request.headers.get("origin") ?? "");
-  if (!origin || !["http:", "https:"].includes(origin.protocol) || origin.host !== request.headers.get("host") ||
-      request.headers.get("sec-fetch-site") === "cross-site") {
-    throw new ApiError(403, "bad_origin", "请从初始化页面提交");
-  }
-  const configured = process.env.YPAGE_SETUP_TOKEN;
-  if (configured) {
-    const supplied = Buffer.from(token ?? "");
-    const expected = Buffer.from(configured);
-    if (expected.length === supplied.length && timingSafeEqual(expected, supplied)) return;
-    throw new ApiError(403, "setup_token", "初始化口令不正确");
-  }
-  if (!isLocalHostname(origin.hostname)) {
-    throw new ApiError(403, "setup_local", "请从服务器本机打开，或使用 SSH 端口转发访问 localhost");
-  }
 }
 
 export function listAccounts(owner: string): DirectoryUser[] {
