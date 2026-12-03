@@ -2,10 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
-import { Layers, Pencil, Pin, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { FolderPlus, Layers, Pencil, Pin, Plus } from "lucide-react";
 import type { App } from "@/lib/db/schema";
-import { apiSend } from "@/lib/client/api";
 import type { Probe, StatusPhase } from "@/lib/portal-types";
 import {
   clearUsageHistory,
@@ -20,7 +19,6 @@ import {
   appHost,
   displayName,
   formatGroupIcon,
-  isHttpUrl,
   probeLabel,
   probeTitle,
   probeTone,
@@ -30,7 +28,6 @@ import { AppIcon } from "@/components/app-icon";
 import { useCatalogEditor } from "@/components/catalog-editors";
 import { usePortal } from "@/components/portal-context";
 import { openTarget } from "@/components/shell";
-import { Field } from "@/components/ui/field";
 
 const accents = ["t-terracotta", "t-sage", "t-ochre", "t-slate", "t-bronze", "t-plum"];
 
@@ -60,6 +57,7 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
   const summary = statusLine(data.settings.showHealthStatus, probed.length, healthy.length, statusPhase, known.length);
   const tone = summaryTone(data.settings.showHealthStatus, probed, statuses, statusPhase);
   const tabIds = ["all", ...data.groups.map((group) => group.id)];
+  const defaultTargetGroupId = activeGroup !== "all" ? activeGroup : (data.groups[0]?.id ?? "");
 
   const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds]);
   const quickApps = useMemo(
@@ -251,10 +249,20 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
               </button>
             ))}
           </div>
-          <button type="button" className="seg-tab seg-add" onClick={() => openGroupEditor(null)}>
-            <Plus size={14} strokeWidth={1.8} aria-hidden="true" />
-            新建分组
-          </button>
+          <div className="seg-actions">
+            <button type="button" className="text-btn seg-action-btn" onClick={() => openGroupEditor(null)}>
+              <FolderPlus size={14} strokeWidth={1.8} aria-hidden="true" />
+              新建分组
+            </button>
+            <button
+              type="button"
+              className="inv-btn seg-action-btn"
+              onClick={() => openAppEditor({ app: null, groupId: defaultTargetGroupId })}
+            >
+              <Plus size={14} strokeWidth={2} aria-hidden="true" />
+              添加项目
+            </button>
+          </div>
         </div>
       ) : null}
 
@@ -345,27 +353,36 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
                   <span className="group-count">{group.apps.length} 个项目</span>
                 </span>
               </div>
-              <div className="bento-grid">
-                {group.apps.map((app) => (
-                  <AppCell
-                    key={app.id}
-                    app={app}
-                    pinned={pinnedSet.has(app.id)}
-                    shortcutNumber={quickApps.some((q) => q.app.id === app.id) ? undefined : shortcutNumberById.get(app.id)}
-                    showProbe={data.settings.showHealthStatus && app.healthCheckEnabled}
-                    probe={statuses.get(app.id)}
-                    onVisit={() => trackVisit(app.id)}
-                    onTogglePin={() => togglePin(app)}
-                    onEdit={() => openAppEditor({ app, groupId: group.id })}
-                    onOpenConnect={() => router.push(`/oidc?app=${encodeURIComponent(app.id)}`)}
-                  />
-                ))}
-                <AddAppCard
-                  groupId={group.id}
-                  groupName={group.name}
-                  onOpenEditor={(url) => openAppEditor({ app: null, groupId: group.id, url })}
-                />
-              </div>
+              {group.apps.length > 0 ? (
+                <div className="bento-grid">
+                  {group.apps.map((app) => (
+                    <AppCell
+                      key={app.id}
+                      app={app}
+                      pinned={pinnedSet.has(app.id)}
+                      shortcutNumber={quickApps.some((q) => q.app.id === app.id) ? undefined : shortcutNumberById.get(app.id)}
+                      showProbe={data.settings.showHealthStatus && app.healthCheckEnabled}
+                      probe={statuses.get(app.id)}
+                      onVisit={() => trackVisit(app.id)}
+                      onTogglePin={() => togglePin(app)}
+                      onEdit={() => openAppEditor({ app, groupId: group.id })}
+                      onOpenConnect={() => router.push(`/oidc?app=${encodeURIComponent(app.id)}`)}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="group-empty-strip">
+                  <span>「{group.name}」还没有项目</span>
+                  <button
+                    type="button"
+                    className="text-btn"
+                    onClick={() => openAppEditor({ app: null, groupId: group.id })}
+                  >
+                    <Plus size={13} strokeWidth={2} aria-hidden="true" />
+                    添加项目
+                  </button>
+                </div>
+              )}
             </section>
           );
         })}
@@ -403,120 +420,6 @@ function summaryTone(
   if (results.some((probe) => probe.status === "offline")) return "offline";
   if (results.some((probe) => probe.status === "degraded" || probe.latencyMs >= slowProbeMs)) return "degraded";
   return results.length > 0 ? "online" : "";
-}
-
-function fallbackName(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "").slice(0, 120) || "新项目";
-  } catch {
-    return "新项目";
-  }
-}
-
-function AddAppCard({
-  groupId,
-  groupName,
-  onOpenEditor,
-}: {
-  groupId: string;
-  groupName: string;
-  onOpenEditor: (url?: string) => void;
-}) {
-  const { refresh, notify } = usePortal();
-  const { openAppEditor } = useCatalogEditor();
-  const [url, setUrl] = useState("");
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  async function quickAdd(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const target = url.trim();
-    if (!isHttpUrl(target)) {
-      setError("地址需要是不带账号密码的 HTTP 或 HTTPS URL");
-      return;
-    }
-    setSaving(true);
-    setError("");
-    try {
-      let name = fallbackName(target);
-      let description = "";
-      try {
-        const meta = await apiSend<{ title: string; description: string }>(
-          `/api/meta?url=${encodeURIComponent(target)}`,
-          "GET",
-        );
-        if (meta.title.trim()) name = meta.title.trim().slice(0, 120);
-        if (meta.description.trim()) description = meta.description.trim().slice(0, 500);
-      } catch {
-        // A hostname is enough when the page title cannot be read.
-      }
-      const created = await apiSend<App>("/api/apps", "POST", {
-        groupId,
-        name,
-        description,
-        url: target,
-        iconType: "favicon",
-        iconValue: "",
-        ssoEnabled: false,
-        healthCheckEnabled: false,
-        healthCheckUrl: null,
-        openInNewTab: true,
-      });
-      setUrl("");
-      await refresh();
-      notify(`已添加「${created.name}」`, {
-        tone: "success",
-        action: {
-          label: "编辑",
-          onClick: () => openAppEditor({ app: created, groupId: created.groupId }),
-        },
-      });
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "添加失败");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <form className="bento-card bento-add" onSubmit={(event) => void quickAdd(event)}>
-      <div className="bento-add-head">
-        <span className="squircle squircle-plain">
-          <Plus size={16} strokeWidth={1.8} aria-hidden="true" />
-        </span>
-        <div style={{ minWidth: 0 }}>
-          <div className="bento-name">快速添加</div>
-          <p className="bento-desc">粘贴网址到「{groupName}」</p>
-        </div>
-      </div>
-      <Field label="地址 URL">
-        <input
-          value={url}
-          maxLength={2048}
-          inputMode="url"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="https://app.example.com"
-          aria-label={`添加到${groupName}的网址`}
-          onChange={(event) => {
-            setUrl(event.target.value);
-            setError("");
-          }}
-        />
-      </Field>
-      {error ? <p className="form-error">{error}</p> : null}
-      <div className="bento-add-actions">
-        <button type="submit" className="inv-btn" disabled={saving}>{saving ? "添加中" : "添加"}</button>
-        <button
-          type="button"
-          className="text-btn"
-          onClick={() => onOpenEditor(url.trim() || undefined)}
-        >
-          完整编辑
-        </button>
-      </div>
-    </form>
-  );
 }
 
 function AppCell({

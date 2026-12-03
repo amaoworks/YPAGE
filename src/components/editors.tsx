@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Sparkles, X } from "lucide-react";
 import type { App } from "@/lib/db/schema";
 import { apiSend } from "@/lib/client/api";
 import type { PortalGroup } from "@/lib/portal-types";
@@ -65,11 +66,22 @@ export function GroupEditor({
   }
 
   return (
-    <Modal onClose={requestClose} className="drawer" labelledBy="group-editor-title">
-      <div className="drawer-body">
-        <div className="drawer-head">
-          <h2 id="group-editor-title">{group ? "编辑分组" : "新建分组"}</h2>
-          <button type="button" className="text-btn" onClick={requestClose}>关闭</button>
+    <Modal onClose={requestClose} className="editor-modal editor-modal-sm" labelledBy="group-editor-title">
+      <form
+        className="modal-shell"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <div className="modal-head">
+          <div>
+            <h2 id="group-editor-title">{group ? "编辑分组" : "新建分组"}</h2>
+            <p className="modal-sub">按项目、环境或用途整理导航卡片</p>
+          </div>
+          <button type="button" className="icon-btn" aria-label="关闭" onClick={requestClose}>
+            <X size={15} strokeWidth={1.8} />
+          </button>
         </div>
         {confirmDiscard ? (
           <div className="discard-banner" role="alert">
@@ -80,59 +92,60 @@ export function GroupEditor({
             </div>
           </div>
         ) : null}
-        <form
-          className="drawer-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save();
-          }}
-        >
-          <Field label="名称">
-            <input
-              value={name}
-              maxLength={120}
-              autoComplete="off"
-              onChange={(event) => {
-                setName(event.target.value);
-                setConfirmDiscard(false);
-              }}
-            />
-          </Field>
-          <Field label="描述">
+        <div className="modal-body">
+          <div className="modal-grid-icon">
+            <Field label="分组名称">
+              <input
+                value={name}
+                maxLength={120}
+                autoComplete="off"
+                autoFocus
+                placeholder="例如：自建服务"
+                onChange={(event) => {
+                  setName(event.target.value);
+                  setConfirmDiscard(false);
+                }}
+              />
+            </Field>
+            <Field label="图标" hint="可选 Emoji">
+              <input
+                value={icon}
+                maxLength={16}
+                autoComplete="off"
+                placeholder="⌘"
+                onChange={(event) => {
+                  setIcon(event.target.value);
+                  setConfirmDiscard(false);
+                }}
+              />
+            </Field>
+          </div>
+          <Field label="简介（可选）">
             <textarea
               value={description}
               maxLength={500}
-              rows={3}
+              rows={2}
+              placeholder="简短说明这个分组包含哪些服务"
               onChange={(event) => {
                 setDescription(event.target.value);
                 setConfirmDiscard(false);
               }}
             />
           </Field>
-          <Field label="图标" hint="可选，显示为一个 Emoji 或短符号。">
-            <input
-              value={icon}
-              maxLength={16}
-              autoComplete="off"
-              placeholder="⌘"
-              onChange={(event) => {
-                setIcon(event.target.value);
-                setConfirmDiscard(false);
-              }}
-            />
-          </Field>
           {error ? <p className="form-error">{error}</p> : null}
+        </div>
+        <div className="modal-foot">
+          {group ? (
+            <button type="button" className="text-btn danger-btn" onClick={() => onDelete(group)}>
+              删除分组
+            </button>
+          ) : <span />}
           <div className="actions">
-            {group ? (
-              <button type="button" className="text-btn danger-btn" onClick={() => onDelete(group)}>
-                删除
-              </button>
-            ) : null}
             <button type="button" className="text-btn" onClick={requestClose}>取消</button>
-            <button type="submit" className="inv-btn" disabled={saving}>{saving ? "保存中" : "保存"}</button>
+            <button type="submit" className="inv-btn" disabled={saving}>{saving ? "保存中…" : group ? "保存修改" : "创建分组"}</button>
           </div>
-        </form>
-      </div>
+        </div>
+      </form>
     </Modal>
   );
 }
@@ -225,10 +238,10 @@ export function AppEditor({
         : "🚀";
   const iconHint =
     draft.iconType === "lucide"
-      ? "输入 Lucide 图标名（如 book-open、terminal、database）"
+      ? "Lucide 图标名（如 terminal、database）"
       : draft.iconType === "image"
-        ? "输入公开或可访问的 HTTP/HTTPS 图片地址"
-        : "输入单个 Emoji 表情";
+        ? "可访问的 HTTP/HTTPS 图片地址"
+        : "单个 Emoji 表情";
 
   function update<K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -304,11 +317,22 @@ export function AppEditor({
   }
 
   return (
-    <Modal onClose={requestClose} className="drawer" labelledBy="app-editor-title">
-      <div className="drawer-body">
-        <div className="drawer-head">
-          <h2 id="app-editor-title">{app ? "编辑项目" : "新建项目"}</h2>
-          <button type="button" className="text-btn" onClick={requestClose}>关闭</button>
+    <Modal onClose={requestClose} className="editor-modal" labelledBy="app-editor-title">
+      <form
+        className="modal-shell"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <div className="modal-head">
+          <div>
+            <h2 id="app-editor-title">{app ? "编辑项目" : "添加项目"}</h2>
+            <p className="modal-sub">填写网址即可自动识别标题与图标，支持配置单点登录与健康检查</p>
+          </div>
+          <button type="button" className="icon-btn" aria-label="关闭" onClick={requestClose}>
+            <X size={15} strokeWidth={1.8} />
+          </button>
         </div>
         {confirmDiscard ? (
           <div className="discard-banner" role="alert">
@@ -319,25 +343,15 @@ export function AppEditor({
             </div>
           </div>
         ) : null}
-        <form
-          className="drawer-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save();
-          }}
-        >
-          <Field label="分组">
-            <select value={draft.groupId} onChange={(event) => update("groupId", event.target.value)}>
-              {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
-            </select>
-          </Field>
-          <Field label="地址 URL" hint="填写完整地址后可自动识别页面标题。">
+        <div className="modal-body">
+          <Field label="访问地址 URL" hint="粘贴完整 HTTP/HTTPS 网址，失焦或点击按钮可自动识别标题。">
             <div className="input-with-btn">
               <input
                 value={draft.url}
                 maxLength={2048}
                 inputMode="url"
                 autoComplete="off"
+                autoFocus={!app}
                 spellCheck={false}
                 placeholder="https://app.example.com"
                 onChange={(event) => update("url", event.target.value)}
@@ -353,86 +367,143 @@ export function AppEditor({
                 disabled={fetchingMeta || !isHttpUrl(draft.url.trim())}
                 onClick={() => void identifyMeta(true)}
               >
+                <Sparkles size={13} strokeWidth={1.8} aria-hidden="true" />
                 {fetchingMeta ? "识别中…" : "识别标题"}
               </button>
             </div>
           </Field>
-          <Field label="名称">
-            <input value={draft.name} maxLength={120} autoComplete="off" onChange={(event) => update("name", event.target.value)} />
+
+          <div className="modal-grid-2">
+            <Field label="项目名称">
+              <input
+                value={draft.name}
+                maxLength={120}
+                autoComplete="off"
+                placeholder="例如：个人知识库"
+                onChange={(event) => update("name", event.target.value)}
+              />
+            </Field>
+            <Field label="所属分组">
+              <select value={draft.groupId} onChange={(event) => update("groupId", event.target.value)}>
+                {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+              </select>
+            </Field>
+          </div>
+
+          <Field label="描述（可选）">
+            <textarea
+              value={draft.description}
+              maxLength={500}
+              rows={2}
+              placeholder="一句话介绍服务用途，也会参与搜索"
+              onChange={(event) => update("description", event.target.value)}
+            />
           </Field>
-          <Field label="描述">
-            <textarea value={draft.description} maxLength={500} rows={3} onChange={(event) => update("description", event.target.value)} />
-          </Field>
-          <Field label="图标类型">
-            <select value={draft.iconType} onChange={(event) => update("iconType", event.target.value as App["iconType"])}>
-              <option value="favicon">自动 Favicon</option>
-              <option value="lucide">Lucide 图标</option>
-              <option value="image">图片 URL</option>
-              <option value="emoji">Emoji</option>
-            </select>
-          </Field>
+
+          <div className="modal-grid-2">
+            <Field label="图标来源">
+              <select value={draft.iconType} onChange={(event) => update("iconType", event.target.value as App["iconType"])}>
+                <option value="favicon">自动获取 Favicon</option>
+                <option value="lucide">Lucide 矢量图标</option>
+                <option value="image">自定义图片 URL</option>
+                <option value="emoji">Emoji 表情</option>
+              </select>
+            </Field>
+            {draft.iconType !== "favicon" ? (
+              <Field label="图标值" hint={iconHint}>
+                <input
+                  value={draft.iconValue}
+                  maxLength={2048}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={iconPlaceholder}
+                  onChange={(event) => update("iconValue", event.target.value)}
+                />
+              </Field>
+            ) : (
+              <div className="field">
+                <span>实时预览</span>
+                <div className="icon-preview">
+                  <AppIcon app={preview} />
+                  <span>自动解析站点图标</span>
+                </div>
+              </div>
+            )}
+          </div>
+
           {draft.iconType !== "favicon" ? (
-            <Field label="图标值" hint={iconHint}>
-              <input
-                value={draft.iconValue}
-                maxLength={2048}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder={iconPlaceholder}
-                onChange={(event) => update("iconValue", event.target.value)}
-              />
-            </Field>
+            <div className="icon-preview">
+              <AppIcon app={preview} />
+              <span>
+                {lucideUnknown
+                  ? `未找到图标「${toIconName(draft.iconValue) || draft.iconValue.trim()}」`
+                  : draft.iconType === "lucide" && draft.iconValue.trim()
+                    ? `图标预览 · ${toIconName(draft.iconValue)}`
+                    : "图标预览"}
+              </span>
+            </div>
           ) : null}
-          <div className="icon-preview">
-            <AppIcon app={preview} />
-            <span>
-              {lucideUnknown
-                ? `未找到图标「${toIconName(draft.iconValue) || draft.iconValue.trim()}」`
-                : draft.iconType === "lucide" && draft.iconValue.trim()
-                  ? `图标预览 · ${toIconName(draft.iconValue)}`
-                  : "图标预览"}
-            </span>
+
+          <div className="option-stack">
+            <label className="option-row">
+              <div>
+                <strong>新窗口打开</strong>
+                <span>点击卡片时在浏览器新标签页打开</span>
+              </div>
+              <Switch checked={draft.openInNewTab} label="新窗口打开" onChange={(checked) => update("openInNewTab", checked)} />
+            </label>
+            <label className="option-row">
+              <div>
+                <strong>标记已接入 {data.oidc.brandName}</strong>
+                <span>在卡片角标显示 SSO 标识，可快速直达接入页</span>
+              </div>
+              <Switch checked={draft.ssoEnabled} label={`使用 ${data.oidc.brandName}`} onChange={(checked) => update("ssoEnabled", checked)} />
+            </label>
+            {draft.ssoEnabled ? (
+              <div className="option-sub">
+                <a href={app ? `/oidc?app=${encodeURIComponent(app.id)}` : "/oidc"} target="_blank" rel="noopener noreferrer">
+                  前往 {data.oidc.brandName} 接入页注册客户端 ↗
+                </a>
+              </div>
+            ) : null}
+            <label className="option-row">
+              <div>
+                <strong>在线健康检查</strong>
+                <span>服务端定期探测可访问性并在卡片显示延迟</span>
+              </div>
+              <Switch checked={draft.healthCheckEnabled} label="健康检查" onChange={(checked) => update("healthCheckEnabled", checked)} />
+            </label>
+            {draft.healthCheckEnabled ? (
+              <div className="option-sub">
+                <Field label="自定义探测 URL（可选）" hint="留空则直接探测上面的访问地址。">
+                  <input
+                    value={draft.healthCheckUrl}
+                    maxLength={2048}
+                    inputMode="url"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="https://app.example.com/health"
+                    onChange={(event) => update("healthCheckUrl", event.target.value)}
+                  />
+                </Field>
+              </div>
+            ) : null}
           </div>
-          <label className="switch-row">
-            <span>新窗口打开</span>
-            <Switch checked={draft.openInNewTab} label="新窗口打开" onChange={(checked) => update("openInNewTab", checked)} />
-          </label>
-          <label className="switch-row">
-            <span>使用 {data.oidc.brandName}</span>
-            <Switch checked={draft.ssoEnabled} label={`使用 ${data.oidc.brandName}`} onChange={(checked) => update("ssoEnabled", checked)} />
-          </label>
-          {draft.ssoEnabled ? (
-            <p className="note">
-              <a href={app ? `/oidc?app=${encodeURIComponent(app.id)}` : "/oidc"} target="_blank" rel="noopener noreferrer">
-                前往 {data.oidc.brandName} 客户端管理
-              </a>
-            </p>
-          ) : null}
-          <label className="switch-row">
-            <span>健康检查</span>
-            <Switch checked={draft.healthCheckEnabled} label="健康检查" onChange={(checked) => update("healthCheckEnabled", checked)} />
-          </label>
-          {draft.healthCheckEnabled ? (
-            <Field label="探测 URL" hint="留空则直接探测项目地址。">
-              <input
-                value={draft.healthCheckUrl}
-                maxLength={2048}
-                inputMode="url"
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="可选，例如 https://app.example.com/health"
-                onChange={(event) => update("healthCheckUrl", event.target.value)}
-              />
-            </Field>
-          ) : null}
+
           {error ? <p className="form-error">{error}</p> : null}
+        </div>
+        <div className="modal-foot">
+          {app ? (
+            <button type="button" className="text-btn danger-btn" onClick={() => onDelete(app)}>
+              删除项目
+            </button>
+          ) : <span />}
           <div className="actions">
-            {app ? <button type="button" className="text-btn danger-btn" onClick={() => onDelete(app)}>删除</button> : null}
             <button type="button" className="text-btn" onClick={requestClose}>取消</button>
-            <button type="submit" className="inv-btn" disabled={saving}>{saving ? "保存中" : "保存"}</button>
+            <button type="submit" className="inv-btn" disabled={saving}>{saving ? "保存中…" : app ? "保存修改" : "添加项目"}</button>
           </div>
-        </form>
-      </div>
+        </div>
+      </form>
     </Modal>
   );
 }

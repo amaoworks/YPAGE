@@ -20,13 +20,138 @@ dialog.command {
   animation: surface-enter 0.14s ease;
 }
 
-dialog.drawer {
-  margin: 12px 12px 12px auto;
-  height: calc(100dvh - 24px);
-  max-height: calc(100dvh - 24px);
-  width: min(440px, calc(100vw - 24px));
+dialog.editor-modal {
+  margin: auto;
+  width: min(560px, calc(100vw - 28px));
+  max-height: min(88dvh, 780px);
   border-radius: var(--radius-xl);
-  animation: drawer-enter 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+  overflow: hidden;
+  animation: surface-enter 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+dialog.editor-modal-sm {
+  width: min(460px, calc(100vw - 28px));
+}
+
+dialog.editor-modal-lg {
+  width: min(680px, calc(100vw - 28px));
+}
+
+.modal-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: min(88dvh, 780px);
+}
+
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 22px 16px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.modal-head h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+.modal-sub {
+  margin: 3px 0 0;
+  color: var(--ink-muted);
+  font-size: 12.5px;
+}
+
+.modal-body {
+  overflow-y: auto;
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 22px;
+  border-top: 1px solid var(--line-soft);
+  background: color-mix(in srgb, var(--well) 60%, transparent);
+}
+
+.modal-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.modal-grid-icon {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 116px;
+  gap: 12px;
+}
+
+.option-stack {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--well) 52%, transparent);
+  overflow: hidden;
+}
+
+.option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 14px;
+  cursor: pointer;
+}
+
+.option-row + .option-row,
+.option-sub + .option-row {
+  border-top: 1px solid var(--line-soft);
+}
+
+.option-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.option-row strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.option-row span {
+  font-size: 12px;
+  color: var(--ink-muted);
+  line-height: 1.4;
+}
+
+.option-sub {
+  padding: 0 14px 12px;
+  font-size: 12.5px;
+}
+
+.option-sub a {
+  color: var(--accent);
+  font-weight: 560;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 560px) {
+  .modal-grid-2,
+  .modal-grid-icon {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 dialog.confirm {
@@ -96,24 +221,10 @@ dialog.confirm {
   color: var(--ink-faint);
 }
 
-.drawer-body { height: 100%; display: flex; flex-direction: column; }
-.drawer-head,
 .confirm-body {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--line-soft);
+  padding: 20px 22px;
+  display: block;
 }
-.drawer-form {
-  overflow: auto;
-  padding: 18px 20px 26px;
-  display: flex;
-  flex-direction: column;
-  gap: 13px;
-}
-.confirm-body { border-bottom: none; display: block; padding: 20px 22px; }
 .confirm-body p { margin: 10px 0 0; color: var(--ink-muted); font-size: 13px; line-height: 1.55; }
 .confirm-body .actions { margin-top: 18px; }
 .modal-field { margin-top: 12px; }
