@@ -55,7 +55,7 @@ export default async function InteractionPage({ params, searchParams }: {
           <span className="auth-mark-label">{brand} · SSO</span>
         </div>
         <h1 id="interaction-title">{login ? `登录 ${brand}` : "确认授权"}</h1>
-        <p className="hint">{login ? `登录后继续使用「${interaction.clientName}」` : `「${interaction.clientName}」请求以下权限`}</p>
+        {login ? <p className="hint">登录后继续使用「{interaction.clientName}」</p> : null}
         <form className="account-form" method="post" action={path}>
           {login ? <>
             <Field label="用户名">
@@ -66,9 +66,24 @@ export default async function InteractionPage({ params, searchParams }: {
             </Field>
             {query.error === "credentials" ? <p className="form-error" role="alert">用户名或密码不正确。</p> : null}
             {query.error === "rate_limit" ? <p className="form-error" role="alert">尝试次数过多，请稍后再试。</p> : null}
-          </> : (
-            <ul className="consent-list">{[...requestedPermissions].map((item) => <li key={item}>{item}</li>)}</ul>
-          )}
+          </> : <>
+            <div className="consent-app">
+              <img src={`${path}/icon`} alt="" width={40} height={40} className="consent-app-icon" />
+              <div>
+                <strong>{interaction.clientName}</strong>
+                <span className="domain" dir="ltr">{new URL(interaction.clientOrigin).host}</span>
+              </div>
+            </div>
+            <div className="consent-account">
+              <span className="hint">当前账号</span>
+              <strong>{interaction.account.username}</strong>
+              {interaction.account.email ? <span className="hint">{interaction.account.email}</span> : null}
+            </div>
+            {requestedPermissions.size > 0 ? <div className="consent-permissions">
+              <p className="hint">此应用请求以下权限</p>
+              <ul className="consent-list">{[...requestedPermissions].map((item) => <li key={item}>{item}</li>)}</ul>
+            </div> : null}
+          </>}
           <div className="actions">
             <button className="inv-btn" name="action" value={login ? "login" : "consent"}>{login ? "登录" : "同意授权"}</button>
             <button className="text-btn" name="action" value="cancel" formNoValidate>取消</button>

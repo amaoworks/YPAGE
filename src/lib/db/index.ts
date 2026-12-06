@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -54,7 +55,6 @@ const schema = `
     username TEXT NOT NULL UNIQUE,
     email TEXT,
     password_hash TEXT NOT NULL,
-    groups TEXT NOT NULL DEFAULT '[]',
     disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1)),
     created_at TEXT NOT NULL
   ) STRICT;
@@ -101,6 +101,38 @@ const schema = `
   ) STRICT;
 `;
 
+const directoryGroupsSchema = `
+  CREATE TABLE directory_groups (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+  ) STRICT;
+
+  CREATE TABLE directory_group_members (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    group_id TEXT NOT NULL REFERENCES directory_groups(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, group_id)
+  ) STRICT;
+
+  CREATE INDEX directory_group_members_by_group ON directory_group_members (group_id);
+`;
+
+function migrateDirectoryGroups(db: DatabaseSync): void {
+  db.exec(directoryGroupsSchema);
+  const names = db.prepare(`
+    SELECT DISTINCT member.value AS name
+    FROM users, json_each(users.groups) AS member WHERE member.type = 'text'
+  `).all() as { name: string }[];
+  const insert = db.prepare("INSERT INTO directory_groups (id, name) VALUES (?, ?)");
+  for (const { name } of names) insert.run(randomUUID(), name);
+  db.exec(`
+    INSERT INTO directory_group_members (user_id, group_id)
+    SELECT DISTINCT users.id, directory_groups.id
+    FROM users JOIN json_each(users.groups) AS member ON member.type = 'text'
+    JOIN directory_groups ON directory_groups.name = member.value;
+    ALTER TABLE users DROP COLUMN groups;
+  `);
+}
+
 function seed(db: DatabaseSync): void {
   const addSetting = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)");
   for (const [key, value] of Object.entries(defaultSettings)) {
@@ -123,11 +155,14 @@ export function getDb(): DatabaseSync {
       const version = Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0);
       if (version === 0) {
         db.exec(schema);
+        db.exec(directoryGroupsSchema);
         seed(db);
-        db.exec("PRAGMA user_version = 4");
-      } else if (version !== 4) {
+      } else if (version === 4) {
+        migrateDirectoryGroups(db);
+      } else if (version !== 5) {
         throw new Error("This version of YPAGE requires a fresh database");
       }
+      if (version !== 5) db.exec("PRAGMA user_version = 5");
     });
     connection.ypageDb = db;
     return db;

@@ -17,6 +17,7 @@ const endpoints = new Set([
 ]);
 
 export const interactionPath = /^\/interaction\/([A-Za-z0-9_-]{16,128})$/;
+export const interactionIconPath = /^\/interaction\/([A-Za-z0-9_-]{16,128})\/icon$/;
 const resumePath = /^\/authorize\/[A-Za-z0-9_-]{16,128}$/;
 
 export function isOidcEndpoint(path: string) {

@@ -3,7 +3,7 @@ import { getCurrentSession, sessionCookie } from "@/lib/auth/session";
 import { appOrigin } from "@/lib/config";
 import { unauthorized } from "@/lib/http/api";
 import { installation, managed } from "@/lib/installation";
-import { interactionPath, isOidcEndpoint, oidcInternalOrigin } from "@/lib/oidc/paths";
+import { interactionIconPath, interactionPath, isOidcEndpoint, oidcInternalOrigin } from "@/lib/oidc/paths";
 
 const publicApi = new Set([
   "/api/health",
@@ -17,7 +17,7 @@ export async function proxy(request: NextRequest) {
   if (managed) {
     const setup = installation();
     if (setup?.ready && request.headers.get("host")?.toLowerCase() === new URL(setup.issuer).host) {
-      if (isOidcEndpoint(pathname) || (interactionPath.test(pathname) && request.method === "POST")) {
+      if (isOidcEndpoint(pathname) || interactionIconPath.test(pathname) || (interactionPath.test(pathname) && request.method === "POST")) {
         return NextResponse.rewrite(new URL(pathname + search, oidcInternalOrigin));
       }
       if (interactionPath.test(pathname)) {

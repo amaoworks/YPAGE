@@ -7,6 +7,17 @@ export type PortalUser = {
   email?: string;
 };
 
+export type DirectoryUser = {
+  username: string;
+  email: string;
+  isOwner: boolean;
+  groupIds: string[];
+};
+
+export type DirectoryGroup = { id: string; name: string };
+
+export type Directory = { users: DirectoryUser[]; groups: DirectoryGroup[] };
+
 export type PublicOidc = {
   brandName: string;
   issuer: string | null;
@@ -52,7 +63,9 @@ export type OidcClient = {
 
 export type OidcInteraction = {
   clientName: string;
-  prompt: "login" | "consent";
   scopes: string[];
   claims: string[];
-};
+} & (
+  | { prompt: "login" }
+  | { prompt: "consent"; clientOrigin: string; account: { username: string; email: string | null } }
+);

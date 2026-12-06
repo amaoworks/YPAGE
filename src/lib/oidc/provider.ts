@@ -1,13 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import Provider, { type Configuration } from "oidc-provider";
 import { oidcScope } from "../config";
-import { findUser } from "../directory";
+import { accountGroups, findUser } from "../directory";
 import { installation, managed, type Installation } from "../installation";
 import { SqliteAdapter, purgeExpiredPayloads } from "./adapter";
 import { skipsConsent } from "./clients";
 import { handleInteraction } from "./interaction";
 import { loadSigningKeys } from "./keys";
-import { interactionPath, isOidcEndpoint, oidcInternalOrigin, oidcRoutes } from "./paths";
+import { interactionIconPath, interactionPath, isOidcEndpoint, oidcInternalOrigin, oidcRoutes } from "./paths";
 
 const day = 86400;
 
@@ -39,7 +39,7 @@ function createProvider(setup: Installation) {
       const user = findUser(sub);
       return user && {
         accountId: sub,
-        claims: () => ({ sub, name: user.username, preferred_username: user.username, email: user.email ?? undefined, groups: JSON.parse(user.groups) }),
+        claims: () => ({ sub, name: user.username, preferred_username: user.username, email: user.email ?? undefined, groups: accountGroups(sub) }),
       };
     },
     interactions: { url: (_ctx, interaction) => `/interaction/${interaction.uid}` },
@@ -115,7 +115,8 @@ export function startOidcServer() {
 
     async function dispatch(request: IncomingMessage, response: ServerResponse) {
       const path = new URL(request.url ?? "/", oidcInternalOrigin).pathname;
-      const interaction = interactionPath.exec(path);
+      const icon = interactionIconPath.exec(path);
+      const interaction = icon ?? interactionPath.exec(path);
       const setup = installation();
       if (!setup?.ready || (!interaction && !isOidcEndpoint(path))) {
         response.writeHead(404).end();
@@ -126,7 +127,7 @@ export function startOidcServer() {
       request.headers["x-forwarded-proto"] = issuer.protocol.slice(0, -1);
       request.headers["x-forwarded-host"] = issuer.host;
       if (interaction) {
-        await handleInteraction(running.provider, request, response, path, interaction[1]);
+        await handleInteraction(running.provider, request, response, path, interaction[1], Boolean(icon));
       } else {
         await running.callback(request, response);
       }

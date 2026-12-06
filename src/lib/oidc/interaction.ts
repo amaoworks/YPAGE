@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { errors, type InteractionResults, type Provider } from "oidc-provider";
-import { authenticate, usernameParam } from "../directory";
+import { authenticate, findUser, usernameParam } from "../directory";
+import { getFavicon } from "../favicon";
 import type { OidcInteraction } from "../portal-types";
 
 const failureWindowMs = 5 * 60_000;
@@ -53,9 +54,10 @@ function stringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
-export async function handleInteraction(provider: Provider, request: IncomingMessage, response: ServerResponse, path: string, uid: string) {
+export async function handleInteraction(provider: Provider, request: IncomingMessage, response: ServerResponse, path: string, uid: string, icon: boolean) {
   response.setHeader("Cache-Control", "no-store");
   const posting = request.method === "POST";
+  if (icon && request.method !== "GET") return reply(response, 405);
   if (posting && (request.headers["sec-fetch-site"] === "cross-site" || (request.headers.origin && request.headers.origin !== provider.issuer))) {
     return reply(response, 403);
   }
@@ -76,10 +78,27 @@ export async function handleInteraction(provider: Provider, request: IncomingMes
       return reply(response, 410);
     }
     if (prompt.name !== "login" && prompt.name !== "consent") return reply(response, 410);
+    const account = prompt.name === "consent" && session?.accountId ? findUser(session.accountId) : undefined;
+    if (prompt.name === "consent" && !account) return reply(response, 410);
     if (!posting) {
+      const clientName = client.clientName ?? client.clientId;
+      const clientOrigin = new URL(params.redirect_uri).origin;
+      if (icon) {
+        if (!account) return reply(response, 404);
+        const { body, type } = await getFavicon(clientOrigin);
+        return response.writeHead(200, {
+          "Content-Type": type,
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "X-Content-Type-Options": "nosniff",
+          "Cross-Origin-Resource-Policy": "same-origin",
+        }).end(body);
+      }
       const scopes = typeof params.scope === "string" ? params.scope.split(" ") : [];
       const claims = stringArray(prompt.details.missingOIDCClaims);
-      return reply(response, 200, { clientName: client.clientName ?? client.clientId, prompt: prompt.name, scopes, claims });
+      return reply(response, 200, account ? {
+        clientName, prompt: "consent", scopes, claims, clientOrigin,
+        account: { username: account.username, email: account.email },
+      } : { clientName, prompt: "login", scopes, claims });
     }
 
     const form = await readForm(request);
@@ -102,9 +121,9 @@ export async function handleInteraction(provider: Provider, request: IncomingMes
       await finish({ login: { accountId, amr: ["pwd"] } });
       return;
     }
-    if (prompt.name === "consent" && form.get("action") === "consent" && session?.accountId) {
+    if (account && form.get("action") === "consent") {
       const existing = grantId && await provider.Grant.find(grantId);
-      const grant = existing || new provider.Grant({ accountId: session.accountId, clientId: client.clientId });
+      const grant = existing || new provider.Grant({ accountId: account.id, clientId: client.clientId });
       grant.addOIDCScope(stringArray(prompt.details.missingOIDCScope));
       grant.addOIDCClaims(stringArray(prompt.details.missingOIDCClaims));
       await finish({ consent: { grantId: await grant.save() } }, true);

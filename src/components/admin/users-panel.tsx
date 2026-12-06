@@ -1,19 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { KeyRound, RefreshCw, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { KeyRound, Pencil, Plus, RefreshCw, Trash2, Users } from "lucide-react";
 import { apiSend } from "@/lib/client/api";
+import type { Directory, DirectoryGroup, DirectoryUser } from "@/lib/portal-types";
 import { AccountForm } from "@/components/account-form";
 import { Field } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { usePortal } from "@/components/shell";
 import type { ConfirmState } from "./confirm-dialog";
 
-type DirectoryUser = {
-  username: string;
-  email: string;
-  isOwner: boolean;
-};
+type GroupEditor = { kind: "group"; group?: DirectoryGroup } | { kind: "membership"; user: DirectoryUser };
+const groupsPath = "/api/directory/groups";
 
 export function UsersPanel({
   onRequestConfirm,
@@ -21,20 +19,22 @@ export function UsersPanel({
   onRequestConfirm: (next: ConfirmState) => void;
 }) {
   const { data, notify } = usePortal();
-  const [users, setUsers] = useState<DirectoryUser[]>([]);
+  const [{ users, groups }, setDirectory] = useState<Directory>({ users: [], groups: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [resetTarget, setResetTarget] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [resetError, setResetError] = useState("");
   const [resetting, setResetting] = useState(false);
+  const [groupEditor, setGroupEditor] = useState<GroupEditor | null>(null);
+  const [groupError, setGroupError] = useState("");
+  const [savingGroup, setSavingGroup] = useState(false);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const payload = await apiSend<{ users: DirectoryUser[] }>("/api/directory/users", "GET");
-      setUsers(payload.users);
+      setDirectory(await apiSend<Directory>("/api/directory/users", "GET"));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "无法获取用户列表");
     } finally {
@@ -80,13 +80,58 @@ export function UsersPanel({
     });
   }
 
+  function openGroupEditor(editor: GroupEditor) {
+    setGroupError("");
+    setGroupEditor(editor);
+  }
+
+  async function saveGroupEditor(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!groupEditor || savingGroup) return;
+    const fields = new FormData(event.currentTarget);
+    setSavingGroup(true);
+    setGroupError("");
+    try {
+      if (groupEditor.kind === "membership") {
+        await apiSend(`/api/directory/users/${encodeURIComponent(groupEditor.user.username)}/groups`, "PUT", {
+          groupIds: fields.getAll("groupIds"),
+        });
+        notify(`已更新「${groupEditor.user.username}」的用户组`, { tone: "success" });
+      } else {
+        const { group } = groupEditor;
+        await apiSend(group ? `${groupsPath}/${group.id}` : groupsPath, group ? "PATCH" : "POST", { name: fields.get("name") });
+        notify(group ? "已更新用户组" : "已新建用户组", { tone: "success" });
+      }
+      setGroupEditor(null);
+      await loadUsers();
+    } catch (caught) {
+      setGroupError(caught instanceof Error ? caught.message : "无法保存用户组");
+    } finally {
+      setSavingGroup(false);
+    }
+  }
+
+  function askDeleteGroup(group: DirectoryGroup) {
+    onRequestConfirm({
+      title: "删除用户组",
+      body: `删除「${group.name}」会移除所有成员与该组的关联。`,
+      label: "删除用户组",
+      danger: true,
+      run: async () => {
+        await apiSend(`${groupsPath}/${group.id}`, "DELETE");
+        notify(`已删除用户组「${group.name}」`, { tone: "success" });
+        await loadUsers();
+      },
+    });
+  }
+
   return (
     <div className="users-layout">
       <div className="settings">
         <div className="settings-head">
           <div>
             <h2>已有账号</h2>
-            <p className="kicker">管理 {data.oidc.brandName} 目录中的登录账号，可重置密码或移除成员</p>
+            <p className="kicker">为 {data.oidc.brandName} 账号分配用户组、重置密码或移除成员</p>
           </div>
           <button type="button" className="text-btn" disabled={loading} onClick={() => void loadUsers()}>
             <RefreshCw size={13} strokeWidth={1.8} />
@@ -112,8 +157,20 @@ export function UsersPanel({
                     {user.isOwner ? <span className="badge-pass">管理员</span> : null}
                   </span>
                   {user.email ? <span className="domain">{user.email}</span> : null}
+                  {user.groupIds.length > 0 ? (
+                    <div className="user-group-tags" aria-label="所属用户组">
+                      {groups.filter((group) => user.groupIds.includes(group.id)).map((group) => (
+                        <span className="tag-mono" key={group.id}>{group.name}</span>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
                 <div className="section-actions">
+                  <button type="button" className="text-btn" disabled={loading || groups.length === 0}
+                    onClick={() => openGroupEditor({ kind: "membership", user })}>
+                    <Users size={13} strokeWidth={1.8} />
+                    <span>分配用户组</span>
+                  </button>
                   <button
                     type="button"
                     className="text-btn"
@@ -139,7 +196,72 @@ export function UsersPanel({
         ) : null}
       </div>
 
+      <section className="settings" aria-labelledby="directory-groups-title">
+        <div className="settings-head">
+          <div>
+            <h2 id="directory-groups-title">用户组</h2>
+            <p className="kicker">接入 {data.oidc.brandName} 的应用可通过 OIDC 读取账号所属的用户组。</p>
+          </div>
+          <button type="button" className="inv-btn" disabled={loading} onClick={() => openGroupEditor({ kind: "group" })}>
+            <Plus size={14} strokeWidth={1.8} />
+            新建用户组
+          </button>
+        </div>
+        {groups.length > 0 ? (
+          <div className="user-list">
+            {groups.map((group) => (
+              <div key={group.id} className="user-row">
+                <strong className="user-row-name">{group.name}</strong>
+                <div className="section-actions">
+                  <button type="button" className="text-btn" disabled={loading}
+                    onClick={() => openGroupEditor({ kind: "group", group })}>
+                    <Pencil size={13} strokeWidth={1.8} />
+                    重命名
+                  </button>
+                  <button type="button" className="text-btn danger-btn" disabled={loading} onClick={() => askDeleteGroup(group)}>
+                    <Trash2 size={13} strokeWidth={1.8} />
+                    删除
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : !loading && !error ? <div className="group-empty">暂未创建用户组。</div> : null}
+      </section>
+
       <AccountForm embedded onCreated={() => void loadUsers()} />
+
+      {groupEditor ? (
+        <Modal onClose={() => { if (!savingGroup) setGroupEditor(null); }} className="confirm" labelledBy="group-editor-title">
+          <form className="confirm-body" onSubmit={saveGroupEditor}>
+            <h2 id="group-editor-title">
+              {groupEditor.kind === "membership" ? `分配用户组 · ${groupEditor.user.username}` :
+                groupEditor.group ? "重命名用户组" : "新建用户组"}
+            </h2>
+            {groupEditor.kind === "membership" ? (
+              <div className="group-choices modal-field">
+                {groups.map((group) => (
+                  <label className="group-choice" key={group.id}>
+                    <input type="checkbox" name="groupIds" value={group.id} defaultChecked={groupEditor.user.groupIds.includes(group.id)} />
+                    <span>{group.name}</span>
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <div className="modal-field">
+                <Field label="组名称">
+                  <input name="name" required maxLength={120} autoFocus defaultValue={groupEditor.group?.name} />
+                </Field>
+              </div>
+            )}
+            {groupError ? <p className="form-error" role="alert">{groupError}</p> : null}
+            <div className="actions">
+              <button type="button" className="text-btn" disabled={savingGroup} onClick={() => setGroupEditor(null)}>取消</button>
+              <button type="submit" className="inv-btn" disabled={savingGroup}>{savingGroup ? "保存中…" : "保存"}</button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
 
       {resetTarget ? (
         <Modal

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getDb, transaction } from "./db/index";
 import { ApiError } from "./http/api";
 import { installation, invalidateInstallationCache, managed } from "./installation";
+import type { Directory, DirectoryGroup, DirectoryUser } from "./portal-types";
 import { httpsOrigin } from "./public-url";
 
 export const usernameParam = z
@@ -25,13 +26,10 @@ export const setupInput = accountInput
   .extend({ site: httpsOrigin, issuer: httpsOrigin.optional() })
   .transform((input) => ({ ...input, issuer: input.issuer ?? input.site }));
 
-export type DirectoryUser = {
-  username: string;
-  email: string;
-  isOwner: boolean;
-};
+export const groupInput = z.strictObject({ name: z.string().trim().min(1).max(120) });
+export const accountGroupsInput = z.strictObject({ groupIds: z.array(z.uuid()) });
 
-type User = { id: string; username: string; email: string | null; groups: string; password_hash: string };
+type User = { id: string; username: string; email: string | null; password_hash: string };
 
 const derive = promisify(scrypt) as (
   password: string, salt: Buffer, keylen: number, options: { N: number; r: number; p: number; maxmem: number },
@@ -50,6 +48,14 @@ export function findUser(id: string): User | undefined {
   return getDb().prepare("SELECT * FROM users WHERE id = ? AND disabled = 0").get(id) as User | undefined;
 }
 
+export function accountGroups(id: string): string[] {
+  const groups = getDb().prepare(`
+    SELECT g.name FROM directory_group_members AS m
+    JOIN directory_groups AS g ON g.id = m.group_id WHERE m.user_id = ? ORDER BY g.name
+  `).all(id) as Pick<DirectoryGroup, "name">[];
+  return groups.map(({ name }) => name);
+}
+
 export async function authenticate(username: string, password: string) {
   const db = getDb();
   const user = db.prepare("SELECT * FROM users WHERE username = ? AND disabled = 0").get(username) as User | undefined;
@@ -63,10 +69,63 @@ export function assertSetupAccess() {
   if (!managed || installation()?.ready) throw new ApiError(409, "setup_closed", "初始化入口已关闭");
 }
 
-export function listAccounts(owner: string): DirectoryUser[] {
-  const rows = getDb().prepare("SELECT username, email FROM users ORDER BY username <> ?, username")
-    .all(owner) as Pick<User, "username" | "email">[];
-  return rows.map(({ username, email }) => ({ username, email: email ?? "", isOwner: username === owner }));
+export function getDirectory(owner: string): Directory {
+  const db = getDb();
+  return transaction(db, () => {
+    const groups = db.prepare("SELECT id, name FROM directory_groups ORDER BY name").all() as DirectoryGroup[];
+    const rows = db.prepare(`
+      SELECT username, email, (
+        SELECT json_group_array(group_id) FROM directory_group_members WHERE user_id = users.id
+      ) AS groupIds FROM users ORDER BY username <> ?, username
+    `).all(owner) as (Pick<User, "username" | "email"> & { groupIds: string })[];
+    const users = rows.map(({ username, email, groupIds }): DirectoryUser => ({
+      username, email: email ?? "", isOwner: username === owner, groupIds: JSON.parse(groupIds),
+    }));
+    return { users, groups };
+  }, false);
+}
+
+export function createDirectoryGroup(name: string): DirectoryGroup {
+  const id = randomUUID();
+  const result = getDb().prepare("INSERT INTO directory_groups (id, name) VALUES (?, ?) ON CONFLICT (name) DO NOTHING")
+    .run(id, name);
+  if (!result.changes) throw new ApiError(409, "exists", "用户组名称已存在");
+  return { id, name };
+}
+
+export function renameDirectoryGroup(id: string, name: string): DirectoryGroup {
+  const db = getDb();
+  return transaction(db, () => {
+    if (db.prepare("SELECT 1 FROM directory_groups WHERE name = ? AND id <> ?").get(name, id)) {
+      throw new ApiError(409, "exists", "用户组名称已存在");
+    }
+    if (!db.prepare("UPDATE directory_groups SET name = ? WHERE id = ?").run(name, id).changes) {
+      throw new ApiError(404, "not_found", "用户组不存在");
+    }
+    return { id, name };
+  });
+}
+
+export function deleteDirectoryGroup(id: string): void {
+  if (!getDb().prepare("DELETE FROM directory_groups WHERE id = ?").run(id).changes) {
+    throw new ApiError(404, "not_found", "用户组不存在");
+  }
+}
+
+export function setAccountGroups(username: string, groupIds: string[]): void {
+  const db = getDb();
+  transaction(db, () => {
+    const user = db.prepare("SELECT id FROM users WHERE username = ?").get(username) as Pick<User, "id"> | undefined;
+    if (!user) throw new ApiError(404, "not_found", "用户不存在");
+    db.prepare("DELETE FROM directory_group_members WHERE user_id = ?").run(user.id);
+    const insert = db.prepare(`
+      INSERT INTO directory_group_members (user_id, group_id)
+      SELECT ?, id FROM directory_groups WHERE id = ?
+    `);
+    for (const groupId of new Set(groupIds)) {
+      if (!insert.run(user.id, groupId).changes) throw new ApiError(400, "invalid_group", "所选用户组不存在，请刷新后重试");
+    }
+  });
 }
 
 function insertUser(input: z.infer<typeof accountInput>, passwordHash: string) {

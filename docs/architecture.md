@@ -23,20 +23,21 @@ YPAGE 在一个容器里运行 Next.js Standalone 和内置的 YPASS。SQLite �
 
 - **页面路径**：`/`、`/admin`、`/oidc` 全部受 `src/proxy.ts` 与服务端 `getCurrentSession()` 双重保护，未登录一律 302 跳转至 OIDC 登录，不暴露任何卡片信息。
 - **初始化与缓存**：首次部署通过 `/setup` 和 `POST /api/setup` 创建唯一管理员。`GET /api/setup/status` 返回认证服务就绪状态。初始化完成后会在内存中缓存 `installation` 记录（启动时修改公开域名或首次写入后失效），避免每个请求重复查询 SQLite。
-- **账号管理**：`GET / POST /api/directory/users` 与 `PATCH / DELETE /api/directory/users/:username` 仅接受初始化管理员的会话，初始化管理员账号受删除保护。重置密码或删除用户会撤销该用户的会话与授权。
+- **账号管理**：`/api/directory` 下的账号、用户组与成员管理只接受初始化管理员的会话，初始化管理员账号受删除保护。重置密码或删除用户会撤销该用户的会话与授权。
 - **API 路径**：除初始化、就绪状态、`/api/health`、公开 OIDC 协议端点、登录、回调和登出外，所有 `/api/*` 均通过中间件与路由层 `requireApiAuth()` 双重拦截，未登录返回 `401 Unauthorized`（前端统一自动跳转重新登录）。
 - **响应安全头**：`next.config.ts` 全局设置 `X-Frame-Options`、`X-Content-Type-Options`、`Referrer-Policy` 和 `Permissions-Policy`；`/api/favicon` 额外附加沙箱 CSP（`default-src 'none'; sandbox`）。
 - **本地开发便捷模式**：仅当 `NODE_ENV !== "production"` 且 `DEV_AUTH_BYPASS=true` 时允许跳过 OIDC 调试界面；生产环境会忽略该开关。
 
 ## 3. SQLite 数据模型 (`src/lib/db/index.ts`)
 
-数据文件默认挂载于 `/app/data/ypage.db`（开启 WAL 模式、外键约束与 `PRAGMA user_version = 4`）：
+数据文件默认挂载于 `/app/data/ypage.db`（开启 WAL 模式、外键约束与 `PRAGMA user_version = 5`）：
 
 - `groups`：导航分组（`id`, `name`, `description`, `icon`, `sort_order`, `created_at`, `updated_at`）
 - `apps`：项目卡片（`id`, `group_id`, `name`, `description`, `url`, `icon_type`, `icon_value`, `sso_enabled`, `health_check_enabled`, `health_check_url`, `open_in_new_tab`, `sort_order`, `created_at`, `updated_at`）
 - `settings`：站点全局配置键值对（`siteTitle`, `siteSubtitle`, `passBrandName`, `defaultTheme`, `showHealthStatus`, `healthCheckIntervalSec`）
 - `installation`：一体化托管模式的单例安装配置（`id = 1`, `site`, `issuer`, `owner`, `clientSecret`, `sessionSecret`, `ready`）
-- `users`：用户标识、用户名、邮箱、scrypt 密码哈希、组与账号状态。
+- `users`：用户标识、用户名、邮箱、scrypt 密码哈希与账号状态。
+- `directory_groups`、`directory_group_members`：认证目录的用户组与成员关系。升级时迁移原有账号的组数据。
 - `oidc_clients`：客户端密钥、回调地址、认证方式及授权确认设置。
 - `oidc_payloads`：会话、交互、授权码、令牌及授权记录，定期清理过期条目。
 - `oidc_keys`：持久化 RS256 和 ES256 签名密钥，JWKS 端点只发布公钥。
@@ -67,15 +68,18 @@ YPAGE 在一个容器里运行 Next.js Standalone 和内置的 YPASS。SQLite �
 | `GET /api/meta?url=...` | 轻量服务端网页标题与描述识别 | 需登录 |
 | `GET /api/backup/export` | 导出完整 JSON 快照（分组、卡片、设置） | 需登录 |
 | `POST /api/backup/import` | Zod 校验后事务导入 JSON 备份（支持 `replace` / `merge` 模式） | 需登录 |
-| `GET / POST /api/directory/users` | 列出 / 创建登录账号 | 仅初始化管理员 |
+| `GET / POST /api/directory/users` | 列出登录账号和用户组 / 创建登录账号 | 仅初始化管理员 |
 | `PATCH / DELETE /api/directory/users/:username` | 重置账号密码 / 删除非管理员账号 | 仅初始化管理员 |
+| `PUT /api/directory/users/:username/groups` | 更新账号所在的用户组 | 仅初始化管理员 |
+| `POST /api/directory/groups` | 创建用户组 | 仅初始化管理员 |
+| `PATCH / DELETE /api/directory/groups/:id` | 重命名 / 删除用户组 | 仅初始化管理员 |
 | `GET / POST /api/oidc/clients` | 列出 / 注册 OIDC 客户端 | 仅初始化管理员 |
 | `PUT / DELETE /api/oidc/clients/:id` | 更新 / 删除 OIDC 客户端 | 仅初始化管理员 |
 | `POST /api/oidc/clients/:id/secret` | 轮换客户端密钥并撤销现有授权 | 仅初始化管理员 |
 
 ## 5. API 请求与响应
 
-- 列表接口返回数组（用户列表返回 `{ users }`），创建接口返回新记录和 `201`，更新接口返回更新后的记录，删除接口返回 `204`。
+- 列表接口返回数组，用户列表返回 `{ users, groups }`，用户项内的 `groupIds` 指向用户组 ID。创建接口返回新记录和 `201`，更新接口返回更新后的记录，成员更新和删除接口返回 `204`。
 - JSON 写入请求使用 `Content-Type: application/json`。错误响应统一为中文 `{ "error": { "code": "...", "message": "..." } }`，字段校验错误还包含 `details`。
 - 新建分组只需 `name`。新建项目需 `groupId`、`name`、`url`。字段名使用 camelCase，支持 `favicon`、`lucide`、`image` 和 `emoji` 四种 `iconType`。
 - 管理页移动一条记录时，使用 `{ "items": [{ "id": "...", "beforeId": "..." }] }` 指定目标邻项，`beforeId: null` 表示末尾。跨组移动同时指定 `groupId`。批量重排仍支持 `{ "items": [{ "id": "...", "sortOrder": 0 }] }`，按目标分组中的零基位置排序。

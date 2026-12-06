@@ -5,7 +5,7 @@ import * as oidc from "openid-client";
 process.env.YPAGE_MANAGED = "true";
 process.env.YPAGE_DB_PATH = ":memory:";
 
-const { initialize, setupInput, addAccount, accountInput, resetAccountPassword } = await import("@/lib/directory");
+const { initialize, setupInput, addAccount, accountInput, createDirectoryGroup, resetAccountPassword, setAccountGroups } = await import("@/lib/directory");
 const { clientInput, deleteClient, editClient, listClients, registerClient, rotateClientSecret } = await import("@/lib/oidc/clients");
 const { startOidcServer } = await import("@/lib/oidc/provider");
 const { oidcInternalOrigin } = await import("@/lib/oidc/paths");
@@ -76,6 +76,8 @@ test("built-in OIDC serves live clients, consent, refresh, revocation, and logou
   await initialize(setupInput.parse({
     site: issuer, username: "owner", password: "test-password", email: "owner@example.org",
   }));
+  const editors = createDirectoryGroup("editors");
+  setAccountGroups("owner", [editors.id]);
   const discovery = await browse("/.well-known/openid-configuration");
   assert.equal(discovery.status, 200);
   const metadata = await discovery.json();
@@ -113,6 +115,7 @@ test("built-in OIDC serves live clients, consent, refresh, revocation, and logou
   const login = location(await browse(flow.url));
   assert.match(login, /^\/interaction\//);
   assert.equal((await browse(login, undefined, issuer, false)).status, 410);
+  assert.equal((await browse(`${login}/icon`)).status, 404);
   assert.deepEqual(await (await browse(login)).json(), {
     clientName: "Notes", prompt: "login", scopes: ["openid", "profile", "email", "groups", "offline_access"], claims: [],
   });
@@ -121,15 +124,20 @@ test("built-in OIDC serves live clients, consent, refresh, revocation, and logou
   const resume = location(await browse(login, { action: "login", username: "OWNER", password: "test-password" }, issuer, true, "text/html"));
   assert.match(resume, /^https:\/\/page\.example\.org\/authorize\//);
   const consent = location(await browse(resume));
-  assert.equal((await (await browse(consent)).json()).prompt, "consent");
+  const interaction = await (await browse(consent)).json();
+  assert.equal(interaction.prompt, "consent");
+  assert.equal(interaction.clientOrigin, "https://notes.example.org");
+  assert.deepEqual(interaction.account, { username: "owner", email: "owner@example.org" });
+  assert.equal((await browse(`${consent}/icon`, undefined, issuer, false)).status, 410);
   const callbackUrl = new URL(location(await browse(location(await browse(consent, { action: "consent" }, issuer, true, "text/html")))));
 
   const tokens = await oidc.authorizationCodeGrant(config, callbackUrl, flow.checks);
   assert.equal(tokens.claims()?.preferred_username, "owner");
+  assert.deepEqual(tokens.claims()?.groups, ["editors"]);
   assert(tokens.refresh_token);
   const user = await oidc.fetchUserInfo(config, tokens.access_token, tokens.claims()!.sub);
   assert.equal(user.email, "owner@example.org");
-  assert.deepEqual(user.groups, []);
+  assert.deepEqual(user.groups, ["editors"]);
   const fresh = await oidc.refreshTokenGrant(config, tokens.refresh_token);
 
   const sso = await start(config);

@@ -355,6 +355,38 @@ details .field { margin-top: 10px; }
   font-size: 14px;
 }
 
+.user-group-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.user-group-tags .tag-mono,
+.user-row .user-row-name,
+.group-choice span {
+  overflow-wrap: anywhere;
+}
+
+.group-choices {
+  display: grid;
+  gap: 6px;
+  max-height: min(50vh, 320px);
+  overflow-y: auto;
+}
+
+.group-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--well);
+  cursor: pointer;
+}
+
+.group-choice input { accent-color: var(--accent); }
+
 .endpoint-list { margin: 16px 0 0; display: grid; gap: 8px; }
 .endpoint {
   display: grid;
@@ -478,6 +510,40 @@ details .field { margin-top: 10px; }
 
 .account-form { display: grid; gap: 13px; margin-top: 18px; }
 .account-form .inv-btn { justify-self: start; }
+
+.consent-app {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  background: var(--well);
+}
+
+.consent-app-icon {
+  flex: none;
+  box-sizing: border-box;
+  padding: 5px;
+  border-radius: var(--radius-md);
+  background: var(--surface-solid);
+  object-fit: contain;
+}
+
+.consent-app > div,
+.consent-account {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.consent-account {
+  padding: 0 2px;
+  font-size: 13px;
+}
+
+.consent-permissions > p { margin: 0 0 6px; }
 
 .consent-list {
   list-style: none;

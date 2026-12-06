@@ -22,12 +22,13 @@ flowchart LR
 
 ## 3. 数据模型（SQLite）
 
-定义于 [src/lib/db/index.ts](../src/lib/db/index.ts)，所有认证与业务数据共用一个 SQLite 文件（WAL 模式、`PRAGMA user_version = 4`）：
+定义于 [src/lib/db/index.ts](../src/lib/db/index.ts)，所有认证与业务数据共用一个 SQLite 文件（WAL 模式、`PRAGMA user_version = 5`）：
 
 | 表 | 关键字段与用途 |
 |---|---|
 | `installation` | `site, issuer, owner, clientSecret, sessionSecret, ready`。单行安装记录，`ready` 固定为 `1` |
-| `users` | `id(UUID), username(UNIQUE), email, password_hash(scrypt), groups(JSON), disabled, created_at`。`id` 即 OIDC 的 `sub` |
+| `users` | `id(UUID), username(UNIQUE), email, password_hash(scrypt), disabled, created_at`。`id` 即 OIDC 的 `sub` |
+| `directory_groups` / `directory_group_members` | 用户组名称及账号成员关系。`groups` 声明使用用户组名称 |
 | `oidc_clients` | `client_id(app_<hex>), client_secret, name, redirect_uris(JSON), post_logout_redirect_uris(JSON), token_endpoint_auth_method, skip_consent, created_at`。provider 每次请求实时读取，注册/编辑/删除立即生效 |
 | `oidc_payloads` | `type, id, payload(JSON), grant_id, uid, user_code, client_id, account_id, portal_sid, expires_at, consumed_at`。存储 Session、Interaction、AuthorizationCode、RefreshToken、Grant 等，每分钟定时清理过期记录 |
 | `oidc_keys` | `kid, jwk, created_at, retired_at`。首次加载时自动生成 2048 位 RS256 与 P-256 ES256 签名密钥（[keys.ts](../src/lib/oidc/keys.ts)） |
@@ -58,6 +59,7 @@ flowchart LR
 
 1. **页面渲染（`GET /interaction/[uid]`）**：[src/app/interaction/[uid]/page.tsx](../src/app/interaction/%5Buid%5D/page.tsx) 在服务端带上浏览器 Cookie 请求内部监听器的 `GET /interaction/[uid]`，由 [handleInteraction()](../src/lib/oidc/interaction.ts#L56-L118) 调用 `provider.interactionDetails(req, res)` 校验 Cookie 与客户端后返回 JSON，再渲染登录或授权确认表单。
 2. 浏览器将表单提交到认证域名的 `POST /interaction/[uid]`，服务端校验来源并调用 `provider.interactionResult()` 保存结果，随后直接返回 `303` 重定向恢复授权流程并跳回业务应用的回调地址。
+   授权确认页显示当前账号及应用名称、当前回调地址的域名和 favicon。图标请求复用同一交互的 Cookie 校验。
 3. **基础防护**：
    - 拒绝跨站提交（`Sec-Fetch-Site === "cross-site"` 或 `Origin` 不匹配 `issuer`）；
    - 限制表单体积（8 KiB）与 `application/x-www-form-urlencoded`；

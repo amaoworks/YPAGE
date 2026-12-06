@@ -7,7 +7,7 @@ import { NextRequest } from "next/server";
 process.env.YPAGE_MANAGED = "true";
 process.env.YPAGE_DB_PATH = ":memory:";
 const { proxy } = await import("../src/proxy.ts");
-const { assertSetupAccess, authenticate, initialize, listAccounts, setupInput } = await import("../src/lib/directory.ts");
+const { assertSetupAccess, authenticate, getDirectory, initialize, setupInput } = await import("../src/lib/directory.ts");
 const { installation, invalidateInstallationCache, isDirectoryOwner } = await import("../src/lib/installation.ts");
 const { getDb } = await import("../src/lib/db/index.ts");
 const { applyConfiguredPublicUrl } = await import("../src/lib/public-url.ts");
@@ -78,7 +78,9 @@ test("initialization atomically stores the owner with a password hash", async ()
     const results = await Promise.allSettled([initialize(input), initialize(input)]);
     assert.deepEqual(results.map((result) => result.status).sort(), ["fulfilled", "rejected"]);
     assert.equal(installation()?.ready, 1);
-    assert.deepEqual(listAccounts("owner"), [{ username: "owner", email: "owner@example.org", isOwner: true }]);
+    assert.deepEqual(getDirectory("owner"), {
+      users: [{ username: "owner", email: "owner@example.org", isOwner: true, groupIds: [] }], groups: [],
+    });
     const row = db.prepare("SELECT id, password_hash FROM users WHERE username = 'owner'").get()!;
     assert.match(String(row.password_hash), /^scrypt:[a-f0-9]{32}:[a-f0-9]{128}$/);
     assert.equal(await authenticate("owner", "wrong-password"), undefined);
