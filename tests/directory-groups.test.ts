@@ -21,6 +21,8 @@ test("upgrades existing groups and keeps claims in sync with directory changes",
           password_hash TEXT NOT NULL, groups TEXT NOT NULL DEFAULT '[]',
           disabled INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
         ) STRICT;
+        CREATE TABLE oidc_clients (client_id TEXT PRIMARY KEY) STRICT;
+        CREATE TABLE apps (id TEXT PRIMARY KEY) STRICT;
         PRAGMA user_version = 4;
       `);
       old.prepare("INSERT INTO users (id, username, password_hash, groups, created_at) VALUES (?, ?, '', ?, '')")
@@ -35,6 +37,7 @@ test("upgrades existing groups and keeps claims in sync with directory changes",
       assert.equal(directory.groups.length, 1);
       const [legacy] = directory.groups;
       assert.deepEqual(directory.users[0].groupIds, [legacy.id]);
+      assert.equal(db.prepare("SELECT can_edit_catalog FROM users WHERE id = ?").get(userId)?.can_edit_catalog, 1);
       assert.deepEqual(accountGroups(userId), ["legacy"]);
 
       const editors = createDirectoryGroup("editors");

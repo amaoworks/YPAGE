@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { AdminView, type AdminTab } from "@/components/admin/admin-view";
 import { getCurrentSession } from "@/lib/auth/session";
-import { isDirectoryOwner } from "@/lib/installation";
+import { portalAccess } from "@/lib/catalog-access";
 
 export const metadata: Metadata = { title: "管理" };
 
@@ -16,7 +17,8 @@ export default async function AdminPage({
   searchParams: Promise<{ tab?: string | string[] }>;
 }) {
   const [session, params] = await Promise.all([getCurrentSession(), searchParams]);
-  const isOwner = isDirectoryOwner(session);
+  const access = portalAccess(session);
+  if (!access.canEditCatalog) redirect("/");
   const tab = parseTab(params.tab);
-  return <AdminView isOwner={isOwner} initialTab={tab === "users" && !isOwner ? "catalog" : tab} />;
+  return <AdminView initialTab={tab} />;
 }

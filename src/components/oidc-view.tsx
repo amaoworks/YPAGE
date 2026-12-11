@@ -114,18 +114,19 @@ function formatDate(iso: string): string {
 }
 
 export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | null; initialAppId?: string }) {
-  const { data, notify } = usePortal();
+  const { data, notify, refresh } = usePortal();
   const apps = useMemo(
     () => data.groups.flatMap((group) => group.apps.map((app) => ({ ...app, groupName: group.name }))),
     [data.groups],
   );
   const initialApp = useMemo(() => apps.find((app) => app.id === initialAppId), [apps, initialAppId]);
+  const initialClient = clients?.find((client) => client.clientId === initialApp?.oidcClientId);
 
   const [registered, setRegistered] = useState(clients ?? []);
   const [editorState, setEditorState] = useState<{ mode: "create"; appId?: string } | { mode: "edit"; client: OidcClient } | null>(
-    () => (clients && initialApp ? { mode: "create", appId: initialApp.id } : null),
+    () => (clients && initialApp && !initialApp.oidcClientId ? { mode: "create", appId: initialApp.id } : null),
   );
-  const [credentials, setCredentials] = useState<OidcClient | null>(null);
+  const [credentials, setCredentials] = useState<OidcClient | null>(initialClient ?? null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [copiedKey, setCopiedKey] = useState("");
   const [guideTab, setGuideTab] = useState<SnippetTab>("env");
@@ -151,11 +152,12 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
     }
   }
 
-  async function createClient(input: ClientInput) {
-    const { client: created } = await apiSend<{ client: OidcClient }>(clientsPath, "POST", input);
+  async function createClient(input: ClientInput, appId?: string) {
+    const { client: created } = await apiSend<{ client: OidcClient }>(clientsPath, "POST", { ...input, appId });
     setRegistered((items) => [created, ...items]);
     setEditorState(null);
     setCredentials(created);
+    await refresh().catch(() => undefined);
     notify(`客户端「${created.name}」已注册`, { tone: "success" });
   }
 
@@ -164,6 +166,7 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
     setRegistered((items) => items.map((item) => (item.clientId === updated.clientId ? updated : item)));
     setCredentials((current) => (current?.clientId === updated.clientId ? updated : current));
     setEditorState(null);
+    await refresh().catch(() => undefined);
     notify(`客户端「${updated.name}」已更新`, { tone: "success" });
   }
 
@@ -176,6 +179,7 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
         const { client: rotated } = await apiSend<{ client: OidcClient }>(`${clientsPath}/${client.clientId}/secret`, "POST");
         setRegistered((items) => items.map((item) => (item.clientId === rotated.clientId ? rotated : item)));
         setCredentials(rotated);
+        await refresh().catch(() => undefined);
         notify(`已生成「${rotated.name}」的新密钥`, { tone: "success" });
       },
     });
@@ -191,6 +195,7 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
         await apiSend(`${clientsPath}/${client.clientId}`, "DELETE");
         setRegistered((items) => items.filter((item) => item.clientId !== client.clientId));
         setCredentials((current) => (current?.clientId === client.clientId ? null : current));
+        await refresh().catch(() => undefined);
         notify(`已删除客户端「${client.name}」`);
       },
     });
@@ -340,6 +345,8 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
             ) : (
               <div className="oidc-client-cards">
                 {registered.map((client) => {
+                  const app = apps.find((item) => item.oidcClientId === client.clientId);
+                  const accessGroups = data.connectionOptions?.groups.filter((group) => client.allowedGroupIds?.includes(group.id)) ?? [];
                   const menuItems: ActionMenuItem[] = [
                     {
                       key: "creds",
@@ -378,6 +385,11 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
                           <div className="oidc-client-title-wrap">
                             <div className="oidc-client-title-row">
                               <h3>{client.name}</h3>
+                              <span className="tag-mono">{client.verifiedAt ? "已验证" : "待验证"}</span>
+                              {app ? <span className="tag-mono">导航项目 · {app.name}</span> : null}
+                              {client.allowedGroupIds !== null ? (
+                                <span className="tag-mono">限 {["初始化管理员", ...accessGroups.map(({ name }) => name)].join("、")}</span>
+                              ) : null}
                               <span className={client.skipConsent ? "badge-pass" : "tag-mono"}>
                                 {client.skipConsent ? "免确认静默登录" : "首次需确认授权"}
                               </span>
@@ -473,12 +485,12 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
           mode={editorState.mode}
           client={editorState.mode === "edit" ? editorState.client : undefined}
           initialAppId={editorState.mode === "create" ? editorState.appId : undefined}
-          apps={apps}
+          apps={apps.filter((app) => !app.oidcClientId)}
           brandName={data.oidc.brandName}
           onClose={() => setEditorState(null)}
-          onSubmit={async (input) => {
+          onSubmit={async (input, appId) => {
             if (editorState.mode === "edit") await updateClient(editorState.client, input);
-            else await createClient(input);
+            else await createClient(input, appId);
           }}
         />
       ) : null}
@@ -530,7 +542,7 @@ function ClientEditorModal({
   apps: { id: string; name: string; url: string; groupName: string }[];
   brandName: string;
   onClose: () => void;
-  onSubmit: (input: ClientInput) => Promise<void>;
+  onSubmit: (input: ClientInput, appId?: string) => Promise<void>;
 }) {
   const prefillApp = apps.find((a) => a.id === initialAppId);
   const [selectedAppId, setSelectedAppId] = useState(prefillApp?.id ?? "");
@@ -616,7 +628,7 @@ function ClientEditorModal({
         postLogoutRedirectUris,
         tokenEndpointAuthMethod: authMethod,
         skipConsent,
-      });
+      }, mode === "create" ? selectedAppId || undefined : undefined);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "保存失败");
     } finally {
@@ -639,9 +651,9 @@ function ClientEditorModal({
 
         <div className="modal-body">
           {mode === "create" && apps.length > 0 ? (
-            <Field label="从已有导航项目快速预填（可选）">
+            <Field label="绑定导航项目（可选）">
               <select value={selectedAppId} onChange={(event) => applyAppPrefill(event.target.value)}>
-                <option value="">手动填写</option>
+                <option value="">独立注册客户端</option>
                 {apps.map((app) => (
                   <option key={app.id} value={app.id}>
                     {app.groupName} / {app.name}

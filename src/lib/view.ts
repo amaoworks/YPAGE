@@ -71,6 +71,11 @@ export function suggestCallbackUrl(appUrl: string): string {
   return `${new URL(appUrl).origin}/api/auth/callback`;
 }
 
+export function appSsoLabel(app: { ssoEnabled: boolean; oidcClientId?: string | null; oidcVerifiedAt?: string | null }): string {
+  if (app.oidcClientId) return app.oidcVerifiedAt ? "SSO 已验证" : "SSO 待验证";
+  return app.ssoEnabled ? "SSO 待绑定" : "";
+}
+
 function envValue(value: string): string {
   if (value === "") return "";
   if (/^[A-Za-z0-9_./:@-]+$/.test(value)) return value;

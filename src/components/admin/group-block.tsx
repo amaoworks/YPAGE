@@ -4,7 +4,7 @@ import type { DragEvent, RefObject } from "react";
 import { ArrowRightLeft, ChevronDown, ChevronUp, GripVertical, Pencil, Trash2 } from "lucide-react";
 import type { App } from "@/lib/db/schema";
 import type { PortalGroup, Probe } from "@/lib/portal-types";
-import { appHost, formatGroupIcon, probeLabel, probeTitle, probeTone } from "@/lib/view";
+import { appHost, appSsoLabel, formatGroupIcon, probeLabel, probeTitle, probeTone } from "@/lib/view";
 import { AppIcon } from "@/components/app-icon";
 import { ActionMenu, type ActionMenuItem } from "@/components/ui/action-menu";
 import { Switch } from "@/components/ui/switch";
@@ -28,7 +28,7 @@ export function GroupBlock({
   onMoveGroup,
   onMoveApp,
   onMoveAppToGroup,
-  onPatchApp,
+  onSetHealthCheck,
   onAddApp,
   onEditGroup,
   onDeleteGroup,
@@ -52,7 +52,7 @@ export function GroupBlock({
   onMoveGroup: (id: string, offset: -1 | 1) => void;
   onMoveApp: (group: PortalGroup, id: string, offset: -1 | 1) => void;
   onMoveAppToGroup: (appId: string, targetGroupId: string) => void;
-  onPatchApp: (id: string, key: string, body: { ssoEnabled?: boolean; healthCheckEnabled?: boolean }) => void;
+  onSetHealthCheck: (id: string, enabled: boolean) => void;
   onAddApp: (groupId: string) => void;
   onEditGroup: (group: PortalGroup) => void;
   onDeleteGroup: (group: PortalGroup) => void;
@@ -150,6 +150,7 @@ export function GroupBlock({
       {group.apps.length > 0 ? (
         group.apps.map((app, appIndex) => {
           const probe = statuses.get(app.id);
+          const sso = appSsoLabel(app);
           const isDraggingApp = drag?.kind === "app" && drag.id === app.id;
           const isInsertBefore = over?.kind === "app" && over.groupId === group.id && over.beforeId === app.id;
           const rowClass = ["app-row", isDraggingApp ? "dragging" : "", isInsertBefore ? "insert-before" : ""]
@@ -219,22 +220,14 @@ export function GroupBlock({
               >
                 {appHost(app.url)}
               </a>
-              <div className="row-switch">
-                <span>SSO</span>
-                <Switch
-                  checked={app.ssoEnabled}
-                  label={`${app.name} SSO`}
-                  disabled={pendingKey === `${app.id}:sso`}
-                  onChange={(checked) => onPatchApp(app.id, `${app.id}:sso`, { ssoEnabled: checked })}
-                />
-              </div>
+              <div className="row-switch">{sso ? <span className="badge-pass">{sso}</span> : null}</div>
               <div className="row-probe">
                 <span className="row-label">探测</span>
                 <Switch
                   checked={app.healthCheckEnabled}
                   label={`${app.name} 健康检查`}
-                  disabled={pendingKey === `${app.id}:health`}
-                  onChange={(checked) => onPatchApp(app.id, `${app.id}:health`, { healthCheckEnabled: checked })}
+                  disabled={pendingKey === app.id}
+                  onChange={(checked) => onSetHealthCheck(app.id, checked)}
                 />
                 {showHealthStatus && app.healthCheckEnabled ? (
                   <span className="tag-mono" title={probeTitle(probe)}>

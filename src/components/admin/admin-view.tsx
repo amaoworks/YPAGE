@@ -16,19 +16,18 @@ import { UsersPanel } from "./users-panel";
 export type AdminTab = "catalog" | "settings" | "users" | "backup";
 
 export function AdminView({
-  isOwner = false,
   initialTab = "catalog",
 }: {
-  isOwner?: boolean;
   initialTab?: AdminTab;
 }) {
   const { data, setData, refresh, notify, statuses } = usePortal();
+  const { canManageSite, isOwner } = data.access;
   const { openGroupEditor, openAppEditor, deleteGroup, deleteApp } = useCatalogEditor();
   const tabs: { id: AdminTab; label: string }[] = [
     { id: "catalog", label: "导航内容" },
-    { id: "settings", label: "站点设置" },
+    ...(canManageSite ? [{ id: "settings" as const, label: "站点设置" }] : []),
     ...(isOwner ? [{ id: "users" as const, label: "用户管理" }] : []),
-    { id: "backup", label: "备份恢复" },
+    ...(canManageSite ? [{ id: "backup" as const, label: "备份恢复" }] : []),
   ];
 
   const validTab = (value: string | undefined): AdminTab =>
@@ -66,8 +65,9 @@ export function AdminView({
     event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]?.focus();
   }
 
-  async function patchApp(id: string, key: string, body: { ssoEnabled?: boolean; healthCheckEnabled?: boolean }) {
-    setPendingKey(key);
+  async function setHealthCheck(id: string, healthCheckEnabled: boolean) {
+    setPendingKey(id);
+    const body = { healthCheckEnabled };
     setData((current) => ({
       ...current,
       groups: current.groups.map((group) => ({
@@ -85,6 +85,7 @@ export function AdminView({
     }
   }
 
+  if (!data.access.canEditCatalog) return <p className="page hint">当前账号拥有目录查看权限。</p>;
   const firstGroup = data.groups[0];
 
   return (
@@ -93,7 +94,7 @@ export function AdminView({
         <div className="panel-head">
           <div>
             <h1>管理中心</h1>
-            <p className="kicker">管理分组卡片、站点设置、登录用户与 JSON 备份</p>
+            {canManageSite ? <p className="kicker">管理分组卡片、站点设置、登录用户与 JSON 备份</p> : null}
           </div>
           {activeTab === "catalog" ? (
             <div className="h-controls">
@@ -163,7 +164,7 @@ export function AdminView({
                 onMoveGroup={(id, offset) => void dnd.moveGroup(id, offset)}
                 onMoveApp={(grp, id, offset) => void dnd.moveApp(grp, id, offset)}
                 onMoveAppToGroup={(appId, targetGroupId) => void dnd.moveAppToGroup(appId, targetGroupId)}
-                onPatchApp={(id, key, body) => void patchApp(id, key, body)}
+                onSetHealthCheck={(id, enabled) => void setHealthCheck(id, enabled)}
                 onAddApp={(groupId) => openAppEditor({ app: null, groupId })}
                 onEditGroup={(grp) => openGroupEditor(grp)}
                 onDeleteGroup={deleteGroup}
@@ -190,7 +191,7 @@ export function AdminView({
           </div>
         ) : null}
 
-        {activeTab === "settings" ? (
+        {activeTab === "settings" && canManageSite ? (
           <div className="admin-tab-body" role="tabpanel" aria-labelledby="admin-tab-settings">
             <SettingsForm />
           </div>
@@ -202,7 +203,7 @@ export function AdminView({
           </div>
         ) : null}
 
-        {activeTab === "backup" ? (
+        {activeTab === "backup" && canManageSite ? (
           <div className="admin-tab-body" role="tabpanel" aria-labelledby="admin-tab-backup">
             <BackupPanel onRequestConfirm={setConfirm} />
           </div>

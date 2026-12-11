@@ -116,6 +116,24 @@ const directoryGroupsSchema = `
   CREATE INDEX directory_group_members_by_group ON directory_group_members (group_id);
 `;
 
+const portalAccessSchema = `
+  ALTER TABLE users ADD COLUMN can_edit_catalog INTEGER NOT NULL DEFAULT 0 CHECK (can_edit_catalog IN (0, 1));
+  UPDATE users SET can_edit_catalog = 1;
+
+  ALTER TABLE apps ADD COLUMN allowed_group_ids TEXT;
+  ALTER TABLE apps ADD COLUMN oidc_client_id TEXT REFERENCES oidc_clients(client_id) ON DELETE SET NULL;
+  CREATE UNIQUE INDEX apps_by_oidc_client ON apps (oidc_client_id) WHERE oidc_client_id IS NOT NULL;
+
+  ALTER TABLE oidc_clients ADD COLUMN allowed_group_ids TEXT;
+  ALTER TABLE oidc_clients ADD COLUMN verified_at TEXT;
+
+  CREATE TABLE portal_preferences (
+    subject TEXT PRIMARY KEY,
+    pinned_ids TEXT NOT NULL,
+    default_group_id TEXT
+  ) STRICT;
+`;
+
 function migrateDirectoryGroups(db: DatabaseSync): void {
   db.exec(directoryGroupsSchema);
   const names = db.prepare(`
@@ -159,10 +177,13 @@ export function getDb(): DatabaseSync {
         seed(db);
       } else if (version === 4) {
         migrateDirectoryGroups(db);
-      } else if (version !== 5) {
+      } else if (version !== 5 && version !== 6) {
         throw new Error("This version of YPAGE requires a fresh database");
       }
-      if (version !== 5) db.exec("PRAGMA user_version = 5");
+      if (version < 6) {
+        db.exec(portalAccessSchema);
+        db.exec("PRAGMA user_version = 6");
+      }
     });
     connection.ypageDb = db;
     return db;

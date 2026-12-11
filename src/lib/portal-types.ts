@@ -11,6 +11,7 @@ export type DirectoryUser = {
   username: string;
   email: string;
   isOwner: boolean;
+  canEditCatalog: boolean;
   groupIds: string[];
 };
 
@@ -27,11 +28,25 @@ export type PublicOidc = {
 
 export type PortalGroup = Group & { apps: App[] };
 
+export type PortalAccess = {
+  canEditCatalog: boolean;
+  canManageSite: boolean;
+  isOwner: boolean;
+};
+
+export type PortalPreferences = {
+  pinnedIds: string[];
+  defaultGroupId: string | null;
+};
+
 export type PortalData = {
   user: PortalUser;
   settings: Settings;
   groups: PortalGroup[];
   oidc: PublicOidc;
+  access: PortalAccess;
+  preferences: PortalPreferences;
+  connectionOptions: { clients: ClientOption[]; groups: DirectoryGroup[] } | null;
 };
 
 export type Probe = {
@@ -59,7 +74,11 @@ export type OidcClient = {
   tokenEndpointAuthMethod: "client_secret_post" | "client_secret_basic";
   skipConsent: boolean;
   createdAt: string;
+  verifiedAt: string | null;
+  allowedGroupIds: string[] | null;
 };
+
+export type ClientOption = Pick<OidcClient, "clientId" | "name" | "allowedGroupIds"> & { appId: string | null };
 
 export type OidcInteraction = {
   clientName: string;

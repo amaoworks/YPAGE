@@ -1,26 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { z } from "zod";
+import { allowsGroupMember } from "../catalog-access";
 import { callbackPath } from "../config";
 import { getDb, transaction } from "../db/index";
 import { ApiError } from "../http/api";
 import { installation } from "../installation";
-import type { OidcClient } from "../portal-types";
+import type { ClientOption, OidcClient } from "../portal-types";
+import type { ClientInput } from "./client-input";
 
-const callback = z.string().trim().min(1).max(2048).refine((value) => {
-  const url = URL.parse(value);
-  return /^https?:\/\//i.test(value) && url && ["http:", "https:"].includes(url.protocol) &&
-    !url.username && !url.password && !value.includes("#") && !/[\\\s]/.test(value);
-}, "请填写完整的 HTTP 或 HTTPS 回调地址，不能包含片段或凭据");
-
-const callbacks = z.array(callback).max(20).transform((values) => [...new Set(values)]);
-export const clientInput = z.strictObject({
-  name: z.string().trim().min(1).max(120),
-  redirectUris: callbacks.refine((values) => values.length > 0, "至少填写一个回调地址"),
-  postLogoutRedirectUris: callbacks.default([]),
-  tokenEndpointAuthMethod: z.enum(["client_secret_post", "client_secret_basic"]).default("client_secret_post"),
-  skipConsent: z.boolean().default(false),
-});
-export const clientIdParam = z.string().regex(/^app_[a-f0-9]{24}$/);
+export { clientIdParam, clientInput } from "./client-input";
 
 type ClientRow = {
   client_id: string;
@@ -31,6 +18,8 @@ type ClientRow = {
   token_endpoint_auth_method: OidcClient["tokenEndpointAuthMethod"];
   skip_consent: number;
   created_at: string;
+  verified_at: string | null;
+  allowed_group_ids: string | null;
 };
 
 function publicClient(row: ClientRow): OidcClient {
@@ -43,6 +32,8 @@ function publicClient(row: ClientRow): OidcClient {
     tokenEndpointAuthMethod: row.token_endpoint_auth_method,
     skipConsent: Boolean(row.skip_consent),
     createdAt: row.created_at,
+    verifiedAt: row.verified_at,
+    allowedGroupIds: row.allowed_group_ids === null ? null : JSON.parse(row.allowed_group_ids),
   };
 }
 
@@ -51,13 +42,27 @@ export function listClients(): OidcClient[] {
     .map(publicClient);
 }
 
+export function listClientOptions(): ClientOption[] {
+  const rows = getDb().prepare(`
+    SELECT client_id AS clientId, oidc_clients.name, oidc_clients.allowed_group_ids AS allowedGroupIds,
+      apps.id AS appId FROM oidc_clients
+    LEFT JOIN apps ON apps.oidc_client_id = oidc_clients.client_id
+    ORDER BY oidc_clients.name, client_id
+  `).all() as
+    (Omit<ClientOption, "allowedGroupIds"> & { allowedGroupIds: string | null })[];
+  return rows.map((row) => ({
+    ...row,
+    allowedGroupIds: row.allowedGroupIds === null ? null : JSON.parse(row.allowedGroupIds),
+  }));
+}
+
 function requireClient(clientId: string): ClientRow {
   const row = getDb().prepare("SELECT * FROM oidc_clients WHERE client_id = ?").get(clientId) as ClientRow | undefined;
   if (!row) throw new ApiError(404, "not_found", "客户端不存在");
   return row;
 }
 
-export function registerClient(input: z.infer<typeof clientInput>) {
+export function registerClient(input: ClientInput) {
   const clientId = "app_" + randomBytes(12).toString("hex");
   const clientSecret = randomBytes(32).toString("hex");
   getDb().prepare(`
@@ -68,15 +73,18 @@ export function registerClient(input: z.infer<typeof clientInput>) {
   return publicClient(requireClient(clientId));
 }
 
-export function editClient(clientId: string, input: z.infer<typeof clientInput>) {
+export function editClient(clientId: string, input: ClientInput) {
   const db = getDb();
   return transaction(db, () => {
     const before = requireClient(clientId);
+    const redirectUris = JSON.stringify(input.redirectUris);
+    const changedConnection = redirectUris !== before.redirect_uris ||
+      input.tokenEndpointAuthMethod !== before.token_endpoint_auth_method;
     db.prepare(`
       UPDATE oidc_clients SET name = ?, redirect_uris = ?, post_logout_redirect_uris = ?,
-        token_endpoint_auth_method = ?, skip_consent = ? WHERE client_id = ?
-    `).run(input.name, JSON.stringify(input.redirectUris), JSON.stringify(input.postLogoutRedirectUris),
-      input.tokenEndpointAuthMethod, Number(input.skipConsent), clientId);
+        token_endpoint_auth_method = ?, skip_consent = ?, verified_at = ? WHERE client_id = ?
+    `).run(input.name, redirectUris, JSON.stringify(input.postLogoutRedirectUris),
+      input.tokenEndpointAuthMethod, Number(input.skipConsent), changedConnection ? null : before.verified_at, clientId);
     if (before.skip_consent && !input.skipConsent) revokeClient(clientId);
     return publicClient(requireClient(clientId));
   });
@@ -90,7 +98,7 @@ export function rotateClientSecret(clientId: string) {
   const db = getDb();
   const clientSecret = randomBytes(32).toString("hex");
   return transaction(db, () => {
-    if (!db.prepare("UPDATE oidc_clients SET client_secret = ? WHERE client_id = ?").run(clientSecret, clientId).changes) {
+    if (!db.prepare("UPDATE oidc_clients SET client_secret = ?, verified_at = NULL WHERE client_id = ?").run(clientSecret, clientId).changes) {
       throw new ApiError(404, "not_found", "客户端不存在");
     }
     revokeClient(clientId);
@@ -101,11 +109,31 @@ export function rotateClientSecret(clientId: string) {
 export function deleteClient(clientId: string) {
   const db = getDb();
   transaction(db, () => {
+    db.prepare("UPDATE apps SET sso_enabled = 0, updated_at = ? WHERE oidc_client_id = ?")
+      .run(new Date().toISOString(), clientId);
     if (!db.prepare("DELETE FROM oidc_clients WHERE client_id = ?").run(clientId).changes) {
       throw new ApiError(404, "not_found", "客户端不存在");
     }
     revokeClient(clientId);
   });
+}
+
+export function clientAllowsAccount(clientId: string, accountId: string): boolean {
+  if (clientId === "ypage") return true;
+  return Boolean(getDb().prepare(`
+    SELECT 1 FROM oidc_clients WHERE client_id = ? AND (
+      EXISTS (
+        SELECT 1 FROM users JOIN installation ON installation.owner = users.username
+        WHERE users.id = ? AND users.disabled = 0
+      ) OR ${allowsGroupMember}
+    )
+  `).get(clientId, accountId, accountId));
+}
+
+export function verifyClientConnection(clientId: string) {
+  if (clientId === "ypage") return;
+  getDb().prepare("UPDATE oidc_clients SET verified_at = ? WHERE client_id = ? AND verified_at IS NULL")
+    .run(new Date().toISOString(), clientId);
 }
 
 export function clientMetadata(clientId: string) {

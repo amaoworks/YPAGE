@@ -1,6 +1,6 @@
 import { errors, type Adapter, type AdapterPayload } from "oidc-provider";
 import { getDb } from "../db/index";
-import { clientMetadata } from "./clients";
+import { clientAllowsAccount, clientMetadata } from "./clients";
 
 function nowSeconds() {
   return Math.floor(Date.now() / 1000);
@@ -26,6 +26,9 @@ export class SqliteAdapter implements Adapter {
     if (clientId && !clientMetadata(clientId)) throw new errors.InvalidClient("客户端不存在");
     if (accountId && !db.prepare("SELECT 1 FROM users WHERE id = ? AND disabled = 0").get(accountId)) {
       throw new errors.InvalidGrant("账号不可用");
+    }
+    if (clientId && accountId && !clientAllowsAccount(clientId, accountId)) {
+      throw new errors.AccessDenied("此账号没有访问该应用的权限");
     }
     if (payload.grantId && !db.prepare("SELECT 1 FROM oidc_payloads WHERE type = 'Grant' AND id = ?").get(payload.grantId)) {
       throw new errors.InvalidGrant("授权记录已失效");

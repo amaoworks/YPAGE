@@ -11,6 +11,8 @@ const { startOidcServer } = await import("@/lib/oidc/provider");
 const { oidcInternalOrigin } = await import("@/lib/oidc/paths");
 const { finishOidc, startOidc } = await import("@/lib/auth/oidc");
 const { issueAuthToken, makeSessionUser, getCurrentSession } = await import("@/lib/auth/session");
+const { newApp, newGroup } = await import("@/lib/db/schema");
+const { createApp, createGroup, listApps } = await import("@/lib/db/store");
 
 const issuer = "https://page.example.org";
 const callback = "https://notes.example.org/auth/callback";
@@ -196,6 +198,49 @@ test("built-in OIDC serves live clients, consent, refresh, revocation, and logou
   const memberClaims = await finishOidc(memberCallback.search, nextPortal.flow);
   const memberToken = await issueAuthToken("session", makeSessionUser(memberClaims), 3600);
   assert.equal((await getCurrentSession(memberToken))?.username, "member");
+
+  const group = createGroup(newGroup.parse({ name: "Navigation" }));
+  const scopedApp = createApp(newApp.parse({
+    name: "Members' notes", url: "https://notes.example.org", groupId: group.id, allowedGroupIds: [editors.id],
+    newOidcClient: { ...input, skipConsent: true },
+  }));
+  const scopedClient = listClients().find((item) => item.clientId === scopedApp.oidcClientId)!;
+  const scopedConfig = await oidc.discovery(new URL(issuer), scopedClient.clientId,
+    { client_secret: scopedClient.clientSecret },
+    oidc.ClientSecretPost(scopedClient.clientSecret), { [oidc.customFetch]: internalFetch },
+  );
+  const scopedFlow = await start(scopedConfig, callback, "openid profile offline_access", "consent");
+  const denied = new URL(location(await browse(scopedFlow.url)));
+  assert.equal(denied.searchParams.get("error"), "access_denied");
+  assert.equal(denied.searchParams.get("code"), null);
+  assert.equal(listApps()[0].oidcVerifiedAt, null);
+
+  setAccountGroups("member", [editors.id]);
+  const consentPath = location(await browse(scopedFlow.url));
+  assert.match(consentPath, /^\/interaction\//);
+  const authorized = new URL(location(await browse(location(await browse(consentPath, { action: "consent" })))));
+  assert(authorized.searchParams.has("code"));
+  assert.equal(listApps()[0].oidcVerifiedAt, null);
+  const scopedTokens = await oidc.authorizationCodeGrant(scopedConfig, authorized, scopedFlow.checks);
+  assert(scopedTokens.refresh_token);
+  assert(listApps()[0].oidcVerifiedAt);
+
+  setAccountGroups("member", []);
+  await assert.rejects(oidc.refreshTokenGrant(scopedConfig, scopedTokens.refresh_token), { error: "invalid_grant" });
+  await assert.rejects(oidc.fetchUserInfo(scopedConfig, scopedTokens.access_token, memberClaims.sub as string));
+  browserCookies.clear();
+  const restrictedLogin = location(await browse((await start(scopedConfig)).url));
+  const restrictedResume = location(await browse(restrictedLogin, {
+    action: "login", username: "member", password: "test-password",
+  }));
+  assert.equal(new URL(location(await browse(restrictedResume))).searchParams.get("error"), "access_denied");
+
+  rotateClientSecret(scopedClient.clientId);
+  assert.equal(listApps()[0].oidcVerifiedAt, null);
+  deleteClient(scopedClient.clientId);
+  assert.equal(listApps()[0].oidcClientId, null);
+  assert.equal(listApps()[0].ssoEnabled, false);
+  assert.deepEqual(listApps()[0].allowedGroupIds, [editors.id]);
   await resetAccountPassword("member", "new-password");
   assert.equal(await getCurrentSession(memberToken), null);
 });

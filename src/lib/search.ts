@@ -13,6 +13,8 @@ export type SearchHit = {
   iconType: App["iconType"];
   iconValue: string;
   ssoEnabled: boolean;
+  oidcClientId?: string | null;
+  oidcVerifiedAt?: string | null;
   openInNewTab: boolean;
 };
 
@@ -59,6 +61,8 @@ export function searchApps(groups: PortalGroup[], query: string): SearchHit[] {
         iconType: app.iconType,
         iconValue: app.iconValue,
         ssoEnabled: app.ssoEnabled,
+        oidcClientId: app.oidcClientId,
+        oidcVerifiedAt: app.oidcVerifiedAt,
         openInNewTab: app.openInNewTab,
       };
       if (tokens.length === 0) {

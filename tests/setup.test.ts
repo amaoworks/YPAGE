@@ -79,7 +79,7 @@ test("initialization atomically stores the owner with a password hash", async ()
     assert.deepEqual(results.map((result) => result.status).sort(), ["fulfilled", "rejected"]);
     assert.equal(installation()?.ready, 1);
     assert.deepEqual(getDirectory("owner"), {
-      users: [{ username: "owner", email: "owner@example.org", isOwner: true, groupIds: [] }], groups: [],
+      users: [{ username: "owner", email: "owner@example.org", isOwner: true, canEditCatalog: true, groupIds: [] }], groups: [],
     });
     const row = db.prepare("SELECT id, password_hash FROM users WHERE username = 'owner'").get()!;
     assert.match(String(row.password_hash), /^scrypt:[a-f0-9]{32}:[a-f0-9]{128}$/);

@@ -18,7 +18,7 @@ export function UsersPanel({
 }: {
   onRequestConfirm: (next: ConfirmState) => void;
 }) {
-  const { data, notify } = usePortal();
+  const { data, notify, refresh } = usePortal();
   const [{ users, groups }, setDirectory] = useState<Directory>({ users: [], groups: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -29,6 +29,7 @@ export function UsersPanel({
   const [groupEditor, setGroupEditor] = useState<GroupEditor | null>(null);
   const [groupError, setGroupError] = useState("");
   const [savingGroup, setSavingGroup] = useState(false);
+  const [changingRole, setChangingRole] = useState(false);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -63,6 +64,21 @@ export function UsersPanel({
       setResetError(caught instanceof Error ? caught.message : "重置密码失败");
     } finally {
       setResetting(false);
+    }
+  }
+
+  async function changeCatalogRole(user: DirectoryUser, canEditCatalog: boolean) {
+    setChangingRole(true);
+    try {
+      await apiSend(`/api/directory/users/${encodeURIComponent(user.username)}/catalog-role`, "PUT", { canEditCatalog });
+      setDirectory((current) => ({
+        ...current,
+        users: current.users.map((item) => item.username === user.username ? { ...item, canEditCatalog } : item),
+      }));
+    } catch (caught) {
+      notify(caught instanceof Error ? caught.message : "无法更新目录权限", { tone: "error" });
+    } finally {
+      setChangingRole(false);
     }
   }
 
@@ -104,6 +120,7 @@ export function UsersPanel({
       }
       setGroupEditor(null);
       await loadUsers();
+      await refresh().catch(() => undefined);
     } catch (caught) {
       setGroupError(caught instanceof Error ? caught.message : "无法保存用户组");
     } finally {
@@ -114,13 +131,14 @@ export function UsersPanel({
   function askDeleteGroup(group: DirectoryGroup) {
     onRequestConfirm({
       title: "删除用户组",
-      body: `删除「${group.name}」会移除所有成员与该组的关联。`,
+      body: `删除「${group.name}」会移除该组的成员关系和应用授权。`,
       label: "删除用户组",
       danger: true,
       run: async () => {
         await apiSend(`${groupsPath}/${group.id}`, "DELETE");
         notify(`已删除用户组「${group.name}」`, { tone: "success" });
         await loadUsers();
+        await refresh().catch(() => undefined);
       },
     });
   }
@@ -166,6 +184,17 @@ export function UsersPanel({
                   ) : null}
                 </div>
                 <div className="section-actions">
+                  {!user.isOwner ? (
+                    <select
+                      aria-label={`${user.username} 的目录权限`}
+                      value={user.canEditCatalog ? "editor" : "viewer"}
+                      disabled={loading || changingRole}
+                      onChange={(event) => void changeCatalogRole(user, event.target.value === "editor")}
+                    >
+                      <option value="viewer">只读成员</option>
+                      <option value="editor">目录编辑者</option>
+                    </select>
+                  ) : null}
                   <button type="button" className="text-btn" disabled={loading || groups.length === 0}
                     onClick={() => openGroupEditor({ kind: "membership", user })}>
                     <Users size={13} strokeWidth={1.8} />

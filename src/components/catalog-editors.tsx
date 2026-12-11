@@ -142,11 +142,12 @@ export function CatalogEditorProvider({ children, setPendingRemovals, commitRemo
   );
 
   const openGroupEditor = useCallback((group: PortalGroup | null) => {
-    setEditor({ type: "group", group });
-  }, []);
+    if (data.access.canEditCatalog) setEditor({ type: "group", group });
+  }, [data.access.canEditCatalog]);
 
   const openAppEditor = useCallback(
     (request: AppEditorRequest) => {
+      if (!data.access.canEditCatalog) return;
       if (data.groups.length === 0) {
         setEditor({ type: "group", group: null });
         notify("先新建一个分组，再添加项目");
@@ -155,7 +156,7 @@ export function CatalogEditorProvider({ children, setPendingRemovals, commitRemo
       const groupId = data.groups.some((group) => group.id === request.groupId) ? request.groupId : data.groups[0].id;
       setEditor({ type: "app", app: request.app, groupId, url: request.url });
     },
-    [data.groups, notify],
+    [data.access.canEditCatalog, data.groups, notify],
   );
 
   const api = useMemo(

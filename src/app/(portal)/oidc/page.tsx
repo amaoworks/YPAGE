@@ -11,5 +11,6 @@ export default async function OidcPage({ searchParams }: {
 }) {
   const [params, session] = await Promise.all([searchParams, getCurrentSession()]);
   const clients = isDirectoryOwner(session) ? listClients() : null;
-  return <OidcView clients={clients} initialAppId={typeof params.app === "string" ? params.app : undefined} />;
+  const appId = typeof params.app === "string" ? params.app : undefined;
+  return <OidcView key={appId ?? "clients"} clients={clients} initialAppId={appId} />;
 }

@@ -3,6 +3,7 @@ import { errors, type InteractionResults, type Provider } from "oidc-provider";
 import { authenticate, findUser, usernameParam } from "../directory";
 import { getFavicon } from "../favicon";
 import type { OidcInteraction } from "../portal-types";
+import { clientAllowsAccount } from "./clients";
 
 const failureWindowMs = 5 * 60_000;
 const maxFailures = 10;
@@ -118,10 +119,18 @@ export async function handleInteraction(provider: Provider, request: IncomingMes
         return retry(response, path, "credentials");
       }
       failures.delete(username.data);
+      if (!clientAllowsAccount(client.clientId, accountId)) {
+        await finish({ error: "access_denied" });
+        return;
+      }
       await finish({ login: { accountId, amr: ["pwd"] } });
       return;
     }
     if (account && form.get("action") === "consent") {
+      if (!clientAllowsAccount(client.clientId, account.id)) {
+        await finish({ error: "access_denied" });
+        return;
+      }
       const existing = grantId && await provider.Grant.find(grantId);
       const grant = existing || new provider.Grant({ accountId: account.id, clientId: client.clientId });
       grant.addOIDCScope(stringArray(prompt.details.missingOIDCScope));

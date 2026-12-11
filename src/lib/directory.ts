@@ -28,6 +28,7 @@ export const setupInput = accountInput
 
 export const groupInput = z.strictObject({ name: z.string().trim().min(1).max(120) });
 export const accountGroupsInput = z.strictObject({ groupIds: z.array(z.uuid()) });
+export const catalogRoleInput = z.strictObject({ canEditCatalog: z.boolean() });
 
 type User = { id: string; username: string; email: string | null; password_hash: string };
 
@@ -69,19 +70,24 @@ export function assertSetupAccess() {
   if (!managed || installation()?.ready) throw new ApiError(409, "setup_closed", "初始化入口已关闭");
 }
 
+export function listDirectoryGroups(): DirectoryGroup[] {
+  const groups = getDb().prepare("SELECT id, name FROM directory_groups ORDER BY name").all() as DirectoryGroup[];
+  return groups.map(({ id, name }) => ({ id, name }));
+}
+
 export function getDirectory(owner: string): Directory {
   const db = getDb();
   return transaction(db, () => {
-    const groups = db.prepare("SELECT id, name FROM directory_groups ORDER BY name").all() as DirectoryGroup[];
     const rows = db.prepare(`
-      SELECT username, email, (
+      SELECT username, email, can_edit_catalog, (
         SELECT json_group_array(group_id) FROM directory_group_members WHERE user_id = users.id
       ) AS groupIds FROM users ORDER BY username <> ?, username
-    `).all(owner) as (Pick<User, "username" | "email"> & { groupIds: string })[];
-    const users = rows.map(({ username, email, groupIds }): DirectoryUser => ({
-      username, email: email ?? "", isOwner: username === owner, groupIds: JSON.parse(groupIds),
+    `).all(owner) as (Pick<User, "username" | "email"> & { groupIds: string; can_edit_catalog: number })[];
+    const users = rows.map(({ username, email, groupIds, can_edit_catalog }): DirectoryUser => ({
+      username, email: email ?? "", isOwner: username === owner,
+      canEditCatalog: username === owner || can_edit_catalog === 1, groupIds: JSON.parse(groupIds),
     }));
-    return { users, groups };
+    return { users, groups: listDirectoryGroups() };
   }, false);
 }
 
@@ -107,8 +113,26 @@ export function renameDirectoryGroup(id: string, name: string): DirectoryGroup {
 }
 
 export function deleteDirectoryGroup(id: string): void {
-  if (!getDb().prepare("DELETE FROM directory_groups WHERE id = ?").run(id).changes) {
-    throw new ApiError(404, "not_found", "用户组不存在");
+  const db = getDb();
+  transaction(db, () => {
+    if (!db.prepare("DELETE FROM directory_groups WHERE id = ?").run(id).changes) {
+      throw new ApiError(404, "not_found", "用户组不存在");
+    }
+    for (const table of ["apps", "oidc_clients"]) {
+      db.prepare(`
+        UPDATE ${table} SET allowed_group_ids = (
+          SELECT json_group_array(value) FROM json_each(allowed_group_ids) WHERE value <> ?
+        ) WHERE ? IN (SELECT value FROM json_each(allowed_group_ids))
+      `).run(id, id);
+    }
+  });
+}
+
+export function setCatalogRole(username: string, owner: string, canEditCatalog: boolean): void {
+  if (username === owner) throw new ApiError(400, "cannot_change_owner", "初始化管理员始终可以编辑目录");
+  if (!getDb().prepare("UPDATE users SET can_edit_catalog = ? WHERE username = ?")
+    .run(Number(canEditCatalog), username).changes) {
+    throw new ApiError(404, "not_found", "用户不存在");
   }
 }
 
@@ -170,6 +194,7 @@ export function deleteAccount(target: string, owner: string): void {
     const user = db.prepare("DELETE FROM users WHERE username = ? RETURNING id").get(name) as Pick<User, "id"> | undefined;
     if (!user) throw new ApiError(404, "not_found", "用户不存在");
     revokeAccount(user.id);
+    db.prepare("DELETE FROM portal_preferences WHERE subject = ?").run(user.id);
   });
 }
 

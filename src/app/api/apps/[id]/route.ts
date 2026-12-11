@@ -1,15 +1,18 @@
 import { editApp, recordId } from "@/lib/db/schema";
 import { deleteApp, updateApp } from "@/lib/db/store";
-import { json, readJson, requireApiAuth } from "@/lib/http/api";
+import { catalogSubject } from "@/lib/catalog-access";
+import { assertAppConnectionOwner, json, readJson, requirePortalAccess } from "@/lib/http/api";
 
 type Context = { params: Promise<{ id: string }> };
 
-export const PATCH = requireApiAuth(async (request, _user, { params }: Context) => {
+export const PATCH = requirePortalAccess("canEditCatalog", async (request, user, { params }: Context) => {
   const id = recordId.parse((await params).id);
-  return json(updateApp(id, editApp.parse(await readJson(request))));
+  const input = editApp.parse(await readJson(request));
+  assertAppConnectionOwner(user, input);
+  return json(updateApp(id, input, catalogSubject(user)));
 });
 
-export const DELETE = requireApiAuth(async (_request, _user, { params }: Context) => {
-  deleteApp(recordId.parse((await params).id));
+export const DELETE = requirePortalAccess("canEditCatalog", async (_request, user, { params }: Context) => {
+  deleteApp(recordId.parse((await params).id), catalogSubject(user));
   return new Response(null, { status: 204, headers: { "Cache-Control": "private, no-store" } });
 });

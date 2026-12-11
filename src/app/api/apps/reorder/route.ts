@@ -1,7 +1,8 @@
 import { appOrder } from "@/lib/db/schema";
 import { reorderApps } from "@/lib/db/store";
-import { json, readJson, requireApiAuth } from "@/lib/http/api";
+import { catalogSubject } from "@/lib/catalog-access";
+import { json, readJson, requirePortalAccess } from "@/lib/http/api";
 
-export const PUT = requireApiAuth(async (request) =>
-  json(reorderApps(appOrder.parse(await readJson(request)).items)),
+export const PUT = requirePortalAccess("canEditCatalog", async (request, user) =>
+  json(reorderApps(appOrder.parse(await readJson(request)).items, catalogSubject(user))),
 );

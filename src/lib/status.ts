@@ -52,15 +52,16 @@ function cachedCheck(url: string, ttl: number, force: boolean): Promise<Check> {
   return job;
 }
 
-export async function readStatus(force: boolean) {
+export async function readStatus(force: boolean, subject?: string) {
   const { showHealthStatus, healthCheckIntervalSec } = getSettings();
   const ttl = healthCheckIntervalSec * 1000;
-  const apps = showHealthStatus ? listApps().filter((app) => app.healthCheckEnabled) : [];
+  const apps = showHealthStatus ? listApps(undefined, subject).filter((app) => app.healthCheckEnabled) : [];
   const urls = apps.map((app) => app.healthCheckUrl ?? app.url);
   const activeUrls = new Set(urls);
   const targets = [...activeUrls];
-  for (const url of cache.keys()) {
-    if (!activeUrls.has(url)) cache.delete(url);
+  const now = performance.now();
+  for (const [url, entry] of cache) {
+    if (now - entry.time >= ttl) cache.delete(url);
   }
 
   const results = new Map<string, Check>();

@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { getCurrentSession } from "@/lib/auth/session";
+import { portalAccess } from "@/lib/catalog-access";
+import { isDirectoryOwner } from "@/lib/installation";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -74,6 +76,26 @@ export function requireApiAuth<Args extends unknown[]>(
     if (!user) return unauthorized();
     return handler(request, user, ...args);
   });
+}
+
+export function requirePortalAccess<Args extends unknown[]>(
+  permission: "canEditCatalog" | "canManageSite",
+  handler: (request: Request, user: User, ...args: Args) => Response | Promise<Response>,
+) {
+  return requireApiAuth((request, user, ...args: Args) => {
+    if (!portalAccess(user)[permission]) throw new ApiError(403, "forbidden", "当前账号没有此操作的权限");
+    return handler(request, user, ...args);
+  });
+}
+
+export function assertAppConnectionOwner(
+  user: User,
+  input: { oidcClientId?: string | null; allowedGroupIds?: string[] | null; newOidcClient?: unknown },
+) {
+  const changesAccess = input.oidcClientId !== undefined || input.allowedGroupIds !== undefined || input.newOidcClient !== undefined;
+  if (changesAccess && !isDirectoryOwner(user)) {
+    throw new ApiError(403, "forbidden", "只有初始化管理员可以配置单点登录和应用访问范围");
+  }
 }
 
 export async function readJson(request: Request, limit = 64 * 1024): Promise<unknown> {

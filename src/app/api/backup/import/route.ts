@@ -1,9 +1,9 @@
 import { maxBackupBytes } from "@/lib/backup";
 import { backupSchema, importSchema } from "@/lib/db/schema";
 import { importBackup } from "@/lib/db/store";
-import { json, readJson, requireApiAuth } from "@/lib/http/api";
+import { json, readJson, requirePortalAccess } from "@/lib/http/api";
 
-export const POST = requireApiAuth(async (request) => {
+export const POST = requirePortalAccess("canManageSite", async (request) => {
   const queryMode = new URL(request.url).searchParams.get("mode");
   if (queryMode !== null) {
     const mode = importSchema.shape.mode.parse(queryMode);

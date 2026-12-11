@@ -10,7 +10,7 @@ export type UsageRecord = {
 
 export type UsageMap = Record<string, UsageRecord>;
 
-export function readPinnedIds(): string[] {
+export function readLegacyPinnedIds(): string[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(PINNED_KEY);
@@ -22,19 +22,10 @@ export function readPinnedIds(): string[] {
   }
 }
 
-export function writePinnedIds(ids: string[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(PINNED_KEY, JSON.stringify([...new Set(ids)]));
-  } catch {
-    // Ignore storage quota or private mode errors.
-  }
-}
-
-export function readUsageMap(): UsageMap {
+export function readUsageMap(subject: string): UsageMap {
   if (typeof window === "undefined") return {};
   try {
-    const raw = window.localStorage.getItem(USAGE_KEY);
+    const raw = window.localStorage.getItem(`${USAGE_KEY}:${subject}`);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
@@ -55,7 +46,7 @@ export function readUsageMap(): UsageMap {
   }
 }
 
-export function recordUsage(usage: UsageMap, appId: string, now = Date.now()): UsageMap {
+export function recordUsage(subject: string, usage: UsageMap, appId: string, now = Date.now()): UsageMap {
   const prev = usage[appId];
   const next: UsageMap = {
     ...usage,
@@ -63,7 +54,7 @@ export function recordUsage(usage: UsageMap, appId: string, now = Date.now()): U
   };
   if (typeof window !== "undefined") {
     try {
-      window.localStorage.setItem(USAGE_KEY, JSON.stringify(next));
+      window.localStorage.setItem(`${USAGE_KEY}:${subject}`, JSON.stringify(next));
     } catch {
       // Ignore storage errors.
     }
@@ -71,10 +62,10 @@ export function recordUsage(usage: UsageMap, appId: string, now = Date.now()): U
   return next;
 }
 
-export function clearUsageHistory(): void {
+export function clearUsageHistory(subject: string): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.removeItem(USAGE_KEY);
+    window.localStorage.removeItem(`${USAGE_KEY}:${subject}`);
   } catch {
     // Ignore storage errors.
   }

@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Sparkles, X } from "lucide-react";
 import type { App } from "@/lib/db/schema";
 import { apiSend } from "@/lib/client/api";
 import type { PortalGroup } from "@/lib/portal-types";
-import { isHttpUrl, toIconName } from "@/lib/view";
+import { appSsoLabel, isHttpUrl, suggestCallbackUrl, toIconName } from "@/lib/view";
 import { AppIcon, isKnownLucideIcon } from "@/components/app-icon";
 import { Field } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
@@ -166,6 +167,8 @@ export function AppEditor({
   onDelete: (app: App) => void;
 }) {
   const { data, refresh, notify } = usePortal();
+  const router = useRouter();
+  const options = data.connectionOptions;
   const [initial] = useState(() => ({
     groupId: app?.groupId ?? groupId,
     name: app?.name ?? "",
@@ -173,7 +176,9 @@ export function AppEditor({
     url: app?.url ?? initialUrl ?? "https://",
     iconType: (app?.iconType ?? "favicon") as App["iconType"],
     iconValue: app?.iconValue ?? "",
-    ssoEnabled: app?.ssoEnabled ?? false,
+    oidcSelection: app?.oidcClientId ?? (app?.ssoEnabled ? "legacy" : ""),
+    callback: "",
+    allowedGroupIds: app?.allowedGroupIds ?? null,
     healthCheckEnabled: app?.healthCheckEnabled ?? false,
     healthCheckUrl: app?.healthCheckUrl ?? "",
     openInNewTab: app?.openInNewTab ?? true,
@@ -248,6 +253,16 @@ export function AppEditor({
     setConfirmDiscard(false);
   }
 
+  function selectClient(value: string) {
+    const client = options?.clients.find(({ clientId }) => clientId === value);
+    setDraft((current) => ({
+      ...current,
+      oidcSelection: value,
+      allowedGroupIds: current.allowedGroupIds ?? client?.allowedGroupIds ?? null,
+    }));
+    setConfirmDiscard(false);
+  }
+
   function requestClose() {
     if (saving) return;
     if (dirty && !confirmDiscard) {
@@ -289,6 +304,10 @@ export function AppEditor({
     if (!isHttpUrl(draft.url.trim())) return setError("地址需要是不带账号密码的 HTTP 或 HTTPS URL");
     if (healthCheckUrl && !isHttpUrl(healthCheckUrl)) return setError("探测地址需要是 HTTP 或 HTTPS URL");
     if (draft.iconType === "image" && !isHttpUrl(draft.iconValue.trim())) return setError("图片图标需要是 HTTP 或 HTTPS URL");
+    const selection = draft.oidcSelection;
+    const callback = draft.callback.trim() || suggestCallbackUrl(draft.url.trim());
+    if (selection === "new" && !isHttpUrl(callback)) return setError("回调地址需要是 HTTP 或 HTTPS URL");
+    const changedClient = selection !== initial.oidcSelection;
     const payload = {
       groupId: draft.groupId,
       name: draft.name.trim(),
@@ -296,18 +315,27 @@ export function AppEditor({
       url: draft.url.trim(),
       iconType: draft.iconType,
       iconValue: draft.iconValue.trim(),
-      ssoEnabled: draft.ssoEnabled,
       healthCheckEnabled: draft.healthCheckEnabled,
       healthCheckUrl: healthCheckUrl || null,
       openInNewTab: draft.openInNewTab,
+      ...(options && {
+        allowedGroupIds: draft.allowedGroupIds,
+        ...(selection === "new" ? { newOidcClient: { name: draft.name.trim(), redirectUris: [callback] } } :
+          changedClient && selection !== "legacy" ? { oidcClientId: selection || null } : {}),
+      }),
     };
     setSaving(true);
     setError("");
     try {
-      if (app) await apiSend(`/api/apps/${app.id}`, "PATCH", payload);
-      else await apiSend("/api/apps", "POST", payload);
-      await refresh();
-      notify(app ? "项目已更新" : "项目已创建", { tone: "success" });
+      const saved = app
+        ? await apiSend<App>(`/api/apps/${app.id}`, "PATCH", payload)
+        : await apiSend<App>("/api/apps", "POST", payload);
+      await refresh().catch(() => undefined);
+      const connect = () => router.push(`/oidc?app=${encodeURIComponent(saved.id)}`);
+      notify(app ? "项目已更新" : "项目已创建", {
+        tone: "success",
+        action: changedClient && saved.oidcClientId ? { label: "查看接入配置", onClick: connect } : undefined,
+      });
       onClose();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "保存失败");
@@ -454,20 +482,6 @@ export function AppEditor({
             </label>
             <label className="option-row">
               <div>
-                <strong>标记已接入 {data.oidc.brandName}</strong>
-                <span>在卡片角标显示 SSO 标识，可快速直达接入页</span>
-              </div>
-              <Switch checked={draft.ssoEnabled} label={`使用 ${data.oidc.brandName}`} onChange={(checked) => update("ssoEnabled", checked)} />
-            </label>
-            {draft.ssoEnabled ? (
-              <div className="option-sub">
-                <a href={app ? `/oidc?app=${encodeURIComponent(app.id)}` : "/oidc"} target="_blank" rel="noopener noreferrer">
-                  前往 {data.oidc.brandName} 接入页注册客户端 ↗
-                </a>
-              </div>
-            ) : null}
-            <label className="option-row">
-              <div>
                 <strong>在线健康检查</strong>
                 <span>服务端定期探测可访问性并在卡片显示延迟</span>
               </div>
@@ -489,6 +503,70 @@ export function AppEditor({
               </div>
             ) : null}
           </div>
+
+          {options ? (
+            <>
+              <Field label={`${data.oidc.brandName} 客户端`}>
+                <select value={draft.oidcSelection} onChange={(event) => selectClient(event.target.value)}>
+                  <option value="">未绑定</option>
+                  {initial.oidcSelection === "legacy" ? <option value="legacy">待绑定（旧标记）</option> : null}
+                  {options.clients.filter((client) => !client.appId || client.appId === app?.id).map((client) => (
+                    <option key={client.clientId} value={client.clientId}>{client.name}</option>
+                  ))}
+                  <option value="new">新建并绑定客户端</option>
+                </select>
+              </Field>
+              {draft.oidcSelection === "new" ? (
+                <Field label="回调地址" hint="填写业务应用实际使用的回调地址。留空使用下方建议值。">
+                  <input
+                    value={draft.callback}
+                    maxLength={2048}
+                    inputMode="url"
+                    spellCheck={false}
+                    placeholder={suggestCallbackUrl(draft.url.trim()) || "https://app.example.com/api/auth/callback"}
+                    onChange={(event) => update("callback", event.target.value)}
+                  />
+                </Field>
+              ) : null}
+              {app?.oidcClientId && draft.oidcSelection === app.oidcClientId ? (
+                <div className="section-actions">
+                  <span className="badge-pass">{appSsoLabel(app)}</span>
+                  <a className="text-btn" href={`/oidc?app=${encodeURIComponent(app.id)}`} target="_blank" rel="noopener noreferrer">
+                    查看接入配置 ↗
+                  </a>
+                </div>
+              ) : null}
+              <Field label="应用访问范围" hint={`同时应用于导航卡片和绑定客户端的 ${data.oidc.brandName} 登录。`}>
+                <select
+                  value={draft.allowedGroupIds === null ? "all" : "groups"}
+                  onChange={(event) => update("allowedGroupIds", event.target.value === "all" ? null : [])}
+                >
+                  <option value="all">所有登录用户</option>
+                  <option value="groups">指定用户组和初始化管理员</option>
+                </select>
+              </Field>
+              {draft.allowedGroupIds !== null ? (
+                <div className="group-choices" role="group" aria-label="允许访问的用户组">
+                  {options.groups.map((group) => (
+                    <label className="group-choice" key={group.id}>
+                      <input
+                        type="checkbox"
+                        checked={draft.allowedGroupIds?.includes(group.id) ?? false}
+                        onChange={(event) => {
+                          const selected = draft.allowedGroupIds ?? [];
+                          update("allowedGroupIds", event.target.checked
+                            ? [...selected, group.id]
+                            : selected.filter((id) => id !== group.id));
+                        }}
+                      />
+                      <span>{group.name}</span>
+                    </label>
+                  ))}
+                  {draft.allowedGroupIds.length === 0 ? <small className="hint">当前仅初始化管理员可访问</small> : null}
+                </div>
+              ) : null}
+            </>
+          ) : null}
 
           {error ? <p className="form-error">{error}</p> : null}
         </div>

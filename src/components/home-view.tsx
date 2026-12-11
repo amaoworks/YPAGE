@@ -1,22 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { FolderPlus, Layers, Pencil, Pin, Plus } from "lucide-react";
 import type { App } from "@/lib/db/schema";
 import type { Probe, StatusPhase } from "@/lib/portal-types";
 import {
   clearUsageHistory,
-  readPinnedIds,
   readUsageMap,
   recordUsage,
   selectQuickApps,
-  writePinnedIds,
   type UsageMap,
 } from "@/lib/client/usage";
 import {
   appHost,
+  appSsoLabel,
   displayName,
   formatGroupIcon,
   probeLabel,
@@ -37,15 +36,19 @@ function accentClass(key: string): string {
   return accents[hash % accents.length];
 }
 
-export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
+export function HomeView() {
   const router = useRouter();
-  const { data, statuses, statusPhase, refreshStatus, notify } = usePortal();
+  const searchParams = useSearchParams();
+  const { data, statuses, statusPhase, refresh, refreshStatus, savePreferences, notify } = usePortal();
   const { openGroupEditor, openAppEditor } = useCatalogEditor();
-  const [groupId, setGroupId] = useState(initialGroup);
   const [refreshing, setRefreshing] = useState(false);
-  const [pinnedIds, setPinnedIds] = useState<string[]>([]);
+  const [pinSaving, setPinSaving] = useState(false);
   const [usage, setUsage] = useState<UsageMap>({});
+  const { canEditCatalog, canManageSite, isOwner } = data.access;
+  const { pinnedIds, defaultGroupId } = data.preferences;
+  const subject = data.user.sub;
 
+  const groupId = searchParams.get("group") ?? defaultGroupId ?? "all";
   const activeGroup = groupId !== "all" && data.groups.some((group) => group.id === groupId) ? groupId : "all";
   const visible = activeGroup === "all" ? data.groups : data.groups.filter((group) => group.id === activeGroup);
   const allApps = useMemo(() => data.groups.flatMap((group) => group.apps), [data.groups]);
@@ -53,7 +56,7 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
   const probed = useMemo(() => allApps.filter((app) => app.healthCheckEnabled), [allApps]);
   const known = probed.filter((app) => statuses.has(app.id));
   const healthy = known.filter((app) => statuses.get(app.id)?.status === "online");
-  const ssoCount = useMemo(() => allApps.filter((app) => app.ssoEnabled).length, [allApps]);
+  const ssoCount = useMemo(() => allApps.filter((app) => app.oidcVerifiedAt).length, [allApps]);
   const summary = statusLine(data.settings.showHealthStatus, probed.length, healthy.length, statusPhase, known.length);
   const tone = summaryTone(data.settings.showHealthStatus, probed, statuses, statusPhase);
   const tabIds = ["all", ...data.groups.map((group) => group.id)];
@@ -95,30 +98,26 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
   );
 
   const trackVisit = useCallback((appId: string) => {
-    setUsage((current) => recordUsage(current, appId));
-  }, []);
+    setUsage((current) => recordUsage(subject, current, appId));
+  }, [subject]);
 
   useEffect(() => {
-    setPinnedIds(readPinnedIds());
-    setUsage(readUsageMap());
-  }, []);
+    setUsage(readUsageMap(subject));
+  }, [subject]);
 
   useEffect(() => {
     const onVisit = (event: Event) => {
       const appId = (event as CustomEvent<{ appId?: string }>).detail?.appId;
       if (appId) trackVisit(appId);
     };
-    const onPopState = () => {
-      const next = new URLSearchParams(window.location.search).get("group") ?? "all";
-      setGroupId(next);
-    };
+    const onFocus = () => void refresh().catch(() => undefined);
     window.addEventListener("ypage:visit", onVisit);
-    window.addEventListener("popstate", onPopState);
+    window.addEventListener("focus", onFocus);
     return () => {
       window.removeEventListener("ypage:visit", onVisit);
-      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("focus", onFocus);
     };
-  }, [trackVisit]);
+  }, [refresh, trackVisit]);
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -140,25 +139,28 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
   }, [shortcutApps, trackVisit]);
 
   function selectGroup(next: string) {
-    setGroupId(next);
     const url = new URL(window.location.href);
-    if (next === "all") url.searchParams.delete("group");
+    if (next === (defaultGroupId ?? "all")) url.searchParams.delete("group");
     else url.searchParams.set("group", next);
     window.history.replaceState(null, "", url.pathname + url.search);
   }
 
-  function togglePin(app: App) {
-    setPinnedIds((current) => {
-      const exists = current.includes(app.id);
-      const next = exists ? current.filter((id) => id !== app.id) : [...current, app.id];
-      writePinnedIds(next);
-      notify(exists ? `已取消置顶「${app.name}」` : `已置顶「${app.name}」`);
-      return next;
-    });
+  async function togglePin(app: App) {
+    if (pinSaving) return;
+    const pinned = !pinnedSet.has(app.id);
+    setPinSaving(true);
+    try {
+      await savePreferences({ appId: app.id, pinned });
+      notify(pinned ? `已置顶「${app.name}」` : `已取消置顶「${app.name}」`);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "无法保存置顶", { tone: "error" });
+    } finally {
+      setPinSaving(false);
+    }
   }
 
   function clearRecent() {
-    clearUsageHistory();
+    clearUsageHistory(subject);
     setUsage({});
     notify("已清除最近访问记录");
   }
@@ -207,7 +209,7 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
               <span className="chip">{data.groups.length} 分组 · {totalApps} 项目</span>
             )}
             {ssoCount > 0 ? (
-              <Link href="/oidc" className="chip"><span className="dot sso" />{ssoCount} 个已接入 SSO</Link>
+              <Link href="/oidc" className="chip"><span className="dot sso" />{ssoCount} 个 SSO 已验证</Link>
             ) : null}
             {data.settings.showHealthStatus && probed.length > 0 ? (
               <button type="button" className="chip" onClick={() => void forceRefresh()} disabled={refreshing}>
@@ -249,7 +251,7 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
               </button>
             ))}
           </div>
-          <div className="seg-actions">
+          {canEditCatalog ? <div className="seg-actions">
             <button type="button" className="text-btn seg-action-btn" onClick={() => openGroupEditor(null)}>
               <FolderPlus size={14} strokeWidth={1.8} aria-hidden="true" />
               新建分组
@@ -262,7 +264,7 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
               <Plus size={14} strokeWidth={2} aria-hidden="true" />
               添加项目
             </button>
-          </div>
+          </div> : null}
         </div>
       ) : null}
 
@@ -292,13 +294,14 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
                   key={`quick-${app.id}`}
                   app={app}
                   pinned={pinned}
+                  pinSaving={pinSaving}
                   shortcutNumber={shortcutNumberById.get(app.id)}
                   showProbe={data.settings.showHealthStatus && app.healthCheckEnabled}
                   probe={statuses.get(app.id)}
                   onVisit={() => trackVisit(app.id)}
-                  onTogglePin={() => togglePin(app)}
-                  onEdit={() => openAppEditor({ app, groupId: app.groupId })}
-                  onOpenConnect={() => router.push(`/oidc?app=${encodeURIComponent(app.id)}`)}
+                  onTogglePin={() => void togglePin(app)}
+                  onEdit={canEditCatalog ? () => openAppEditor({ app, groupId: app.groupId }) : undefined}
+                  onOpenConnect={isOwner ? () => router.push(`/oidc?app=${encodeURIComponent(app.id)}`) : undefined}
                 />
               ))}
             </div>
@@ -312,19 +315,16 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
                 <Layers size={22} strokeWidth={1.65} />
               </span>
               <span className="mono">EMPTY WORKSPACE</span>
-              <h2 className="empty-title" id="empty-stage-title">从第一个分组开始</h2>
-              <p className="empty-desc">
-                页面不预置任何默认网站。按项目、环境或用途创建分组，再把你的自部署服务与常用地址加进来。
-              </p>
-              <div className="empty-actions">
-                <button type="button" className="inv-btn" onClick={() => openGroupEditor(null)}>
-                  <Plus size={14} strokeWidth={2} aria-hidden="true" />
-                  新建分组
-                </button>
-                <Link href="/admin?tab=backup" className="text-btn">
-                  导入备份
-                </Link>
-              </div>
+              <h2 className="empty-title" id="empty-stage-title">{canEditCatalog ? "从第一个分组开始" : "暂无可查看的项目"}</h2>
+              {canEditCatalog ? (
+                <div className="empty-actions">
+                  <button type="button" className="inv-btn" onClick={() => openGroupEditor(null)}>
+                    <Plus size={14} strokeWidth={2} aria-hidden="true" />
+                    新建分组
+                  </button>
+                  {canManageSite ? <Link href="/admin?tab=backup" className="text-btn">导入备份</Link> : null}
+                </div>
+              ) : null}
             </div>
           </section>
         ) : null}
@@ -347,9 +347,11 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
                 </div>
                 <span className="group-head-rule" aria-hidden="true" />
                 <span className="section-actions">
-                  <button type="button" className="link-subtle" onClick={() => openGroupEditor(group)}>
-                    编辑分组
-                  </button>
+                  {canEditCatalog ? (
+                    <button type="button" className="link-subtle" onClick={() => openGroupEditor(group)}>
+                      编辑分组
+                    </button>
+                  ) : null}
                   <span className="group-count">{group.apps.length} 个项目</span>
                 </span>
               </div>
@@ -360,27 +362,30 @@ export function HomeView({ initialGroup = "all" }: { initialGroup?: string }) {
                       key={app.id}
                       app={app}
                       pinned={pinnedSet.has(app.id)}
+                      pinSaving={pinSaving}
                       shortcutNumber={quickApps.some((q) => q.app.id === app.id) ? undefined : shortcutNumberById.get(app.id)}
                       showProbe={data.settings.showHealthStatus && app.healthCheckEnabled}
                       probe={statuses.get(app.id)}
                       onVisit={() => trackVisit(app.id)}
-                      onTogglePin={() => togglePin(app)}
-                      onEdit={() => openAppEditor({ app, groupId: group.id })}
-                      onOpenConnect={() => router.push(`/oidc?app=${encodeURIComponent(app.id)}`)}
+                      onTogglePin={() => void togglePin(app)}
+                      onEdit={canEditCatalog ? () => openAppEditor({ app, groupId: group.id }) : undefined}
+                      onOpenConnect={isOwner ? () => router.push(`/oidc?app=${encodeURIComponent(app.id)}`) : undefined}
                     />
                   ))}
                 </div>
               ) : (
                 <div className="group-empty-strip">
-                  <span>「{group.name}」还没有项目</span>
-                  <button
-                    type="button"
-                    className="text-btn"
-                    onClick={() => openAppEditor({ app: null, groupId: group.id })}
-                  >
-                    <Plus size={13} strokeWidth={2} aria-hidden="true" />
-                    添加项目
-                  </button>
+                  <span>「{group.name}」暂无可查看的项目</span>
+                  {canEditCatalog ? (
+                    <button
+                      type="button"
+                      className="text-btn"
+                      onClick={() => openAppEditor({ app: null, groupId: group.id })}
+                    >
+                      <Plus size={13} strokeWidth={2} aria-hidden="true" />
+                      添加项目
+                    </button>
+                  ) : null}
                 </div>
               )}
             </section>
@@ -425,6 +430,7 @@ function summaryTone(
 function AppCell({
   app,
   pinned,
+  pinSaving,
   shortcutNumber,
   showProbe,
   probe,
@@ -435,17 +441,20 @@ function AppCell({
 }: {
   app: App;
   pinned: boolean;
+  pinSaving: boolean;
   shortcutNumber?: number;
   showProbe: boolean;
   probe: Probe | undefined;
   onVisit: () => void;
   onTogglePin: () => void;
-  onEdit: () => void;
-  onOpenConnect: () => void;
+  onEdit?: () => void;
+  onOpenConnect?: () => void;
 }) {
   const pictorial = app.iconType === "favicon" || app.iconType === "image";
   const tone = probeTone(probe);
   const label = !probe ? "···" : probe.status === "offline" ? "离线" : probeLabel(probe);
+  const sso = appSsoLabel(app);
+  const ssoTitle = app.oidcVerifiedAt ? "绑定的客户端已成功用授权码换取令牌" : undefined;
 
   return (
     <div className="bento-card-wrap">
@@ -481,30 +490,33 @@ function AppCell({
           <span className="host">{appHost(app.url)}</span>
           <span className="badges">
             {shortcutNumber ? <kbd className="kbd-hint" aria-hidden="true">{shortcutNumber}</kbd> : null}
-            {app.ssoEnabled ? (
-              <button type="button" className="badge-pass" onClick={onOpenConnect}>
-                SSO
-              </button>
+            {sso ? (
+              onOpenConnect ? (
+                <button type="button" className="badge-pass" title={ssoTitle} onClick={onOpenConnect}>{sso}</button>
+              ) : <span className="badge-pass" title={ssoTitle}>{sso}</span>
             ) : null}
             {showProbe ? <span className="arrow" aria-hidden="true">{app.openInNewTab ? "↗" : "→"}</span> : null}
           </span>
         </div>
       </div>
       <div className="card-tools">
-        <button
-          type="button"
-          className="pin-btn"
-          aria-label={`编辑 ${app.name}`}
-          title="编辑"
-          onClick={onEdit}
-        >
-          <Pencil size={12} strokeWidth={2} />
-        </button>
+        {onEdit ? (
+          <button
+            type="button"
+            className="pin-btn"
+            aria-label={`编辑 ${app.name}`}
+            title="编辑"
+            onClick={onEdit}
+          >
+            <Pencil size={12} strokeWidth={2} />
+          </button>
+        ) : null}
         <button
           type="button"
           className={pinned ? "pin-btn active" : "pin-btn"}
           aria-label={pinned ? `取消置顶 ${app.name}` : `置顶 ${app.name}`}
           aria-pressed={pinned}
+          disabled={pinSaving}
           title={pinned ? "取消置顶" : "置顶到常用"}
           onClick={onTogglePin}
         >

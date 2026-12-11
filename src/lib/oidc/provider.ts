@@ -1,10 +1,10 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import Provider, { type Configuration } from "oidc-provider";
+import Provider, { errors, type Configuration } from "oidc-provider";
 import { oidcScope } from "../config";
 import { accountGroups, findUser } from "../directory";
 import { installation, managed, type Installation } from "../installation";
 import { SqliteAdapter, purgeExpiredPayloads } from "./adapter";
-import { skipsConsent } from "./clients";
+import { clientAllowsAccount, skipsConsent, verifyClientConnection } from "./clients";
 import { handleInteraction } from "./interaction";
 import { loadSigningKeys } from "./keys";
 import { interactionIconPath, interactionPath, isOidcEndpoint, oidcInternalOrigin, oidcRoutes } from "./paths";
@@ -35,8 +35,9 @@ function createProvider(setup: Installation) {
     pkce: { required: () => false },
     scopes: [...oidcScope.split(" "), "offline_access"],
     claims: { openid: ["sub"], profile: ["name", "preferred_username"], email: ["email"], groups: ["groups"] },
-    findAccount: (_ctx, sub) => {
+    findAccount: (_ctx, sub, token) => {
       const user = findUser(sub);
+      if (token?.clientId && !clientAllowsAccount(token.clientId, sub)) return;
       return user && {
         accountId: sub,
         claims: () => ({ sub, name: user.username, preferred_username: user.username, email: user.email ?? undefined, groups: accountGroups(sub) }),
@@ -46,6 +47,9 @@ function createProvider(setup: Installation) {
     async loadExistingGrant({ oidc }) {
       const { account, client, provider, result, session } = oidc;
       if (!account || !client || !session) return;
+      if (!clientAllowsAccount(client.clientId, account.accountId)) {
+        throw new errors.AccessDenied("此账号没有访问该应用的权限");
+      }
       const grantId = result?.consent?.grantId ?? session.grantIdFor(client.clientId);
       const existing = grantId ? await provider.Grant.find(grantId) : undefined;
       if (!skipsConsent(client.clientId)) return existing;
@@ -78,6 +82,10 @@ function createProvider(setup: Installation) {
     },
     renderError(ctx, out) {
       ctx.type = "html";
+      if (out.error === "access_denied") {
+        ctx.body = logoutPage("无法访问应用", "<p>当前账号没有获得此次授权。</p>");
+        return;
+      }
       ctx.body = logoutPage(out.error === "invalid_client" ? "应用未注册或已停用" : "认证请求失败", "<p>请从原应用重新发起请求。</p>");
     },
     routes: oidcRoutes,
@@ -88,6 +96,11 @@ function createProvider(setup: Installation) {
   };
 
   const provider = new Provider(setup.issuer, config);
+  provider.on("grant.success", ({ oidc }) => {
+    if (oidc.params?.grant_type === "authorization_code" && oidc.client) {
+      verifyClientConnection(oidc.client.clientId);
+    }
+  });
   provider.proxy = true;
   return provider;
 }

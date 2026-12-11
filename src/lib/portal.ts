@@ -1,17 +1,20 @@
-import { redirect } from "next/navigation";
-import { getCurrentSession } from "@/lib/auth/session";
+import { catalogSubject, portalAccess } from "@/lib/catalog-access";
 import { publicOidc } from "@/lib/config";
 import { readDashboard } from "@/lib/db/store";
-import type { PortalData } from "@/lib/portal-types";
+import { listDirectoryGroups } from "@/lib/directory";
+import { listClientOptions } from "@/lib/oidc/clients";
+import type { PortalData, PortalUser } from "@/lib/portal-types";
+import { readPreferences } from "@/lib/preferences";
 
-export async function loadPortal(): Promise<PortalData> {
-  const user = await getCurrentSession();
-  if (!user) redirect("/api/auth/login?next=/");
-  const dashboard = readDashboard();
+export function loadPortal(user: PortalUser): PortalData {
+  const access = portalAccess(user);
+  const dashboard = readDashboard(catalogSubject(user));
   return {
     user,
-    settings: dashboard.settings,
-    groups: dashboard.groups,
+    ...dashboard,
     oidc: publicOidc(dashboard.settings.passBrandName),
+    access,
+    preferences: readPreferences(user.sub, dashboard.groups),
+    connectionOptions: access.isOwner ? { clients: listClientOptions(), groups: listDirectoryGroups() } : null,
   };
 }

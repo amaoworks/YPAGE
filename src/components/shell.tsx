@@ -12,12 +12,14 @@ import {
 } from "react";
 import { Menu, Search, X } from "lucide-react";
 import { apiSend } from "@/lib/client/api";
-import type { PortalData, Probe, StatusPayload, StatusPhase } from "@/lib/portal-types";
+import type { PortalData, PortalPreferences, Probe, StatusPayload, StatusPhase } from "@/lib/portal-types";
+import type { PreferenceInput } from "@/lib/preferences";
 import { searchApps, stepIndex, type SearchHit } from "@/lib/search";
-import { displayName } from "@/lib/view";
+import { appSsoLabel, displayName } from "@/lib/view";
 import { AppIcon } from "@/components/app-icon";
 import { CatalogEditorProvider, useCatalogEditor, type CatalogRemoval } from "@/components/catalog-editors";
 import { PortalContext, usePortal, type NotifyOptions } from "@/components/portal-context";
+import { PreferencesDialog } from "@/components/preferences-dialog";
 import { Modal } from "@/components/ui/modal";
 import { ThemeToggle, type ThemeMode } from "@/components/theme-toggle";
 
@@ -69,12 +71,14 @@ export function Shell({
     return { ...catalog, groups };
   }, [catalog, pendingRemovals]);
   const catalogRevision = useRef(0);
+  const preferenceSaves = useRef<Promise<void>>(Promise.resolve());
   const [statuses, setStatuses] = useState<Map<string, Probe>>(() => new Map());
   const [statusPhase, setStatusPhase] = useState<StatusPhase>(initial.settings.showHealthStatus ? "loading" : "off");
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [shortcut, setShortcut] = useState("Ctrl K");
   const toastId = useRef(0);
   const toastTimers = useRef<Map<number, number>>(new Map());
@@ -135,6 +139,16 @@ export function Shell({
       next = await apiSend<PortalData>("/api/dashboard", "GET");
     } while (revision !== catalogRevision.current);
     setData(next);
+  }, []);
+
+  const savePreferences = useCallback((input: PreferenceInput) => {
+    const save = preferenceSaves.current.then(async () => {
+      const preferences = await apiSend<PortalPreferences>("/api/preferences", "PATCH", input);
+      catalogRevision.current += 1;
+      setData((current) => ({ ...current, preferences }));
+    });
+    preferenceSaves.current = save.catch(() => undefined);
+    return save;
   }, []);
 
   const refreshStatus = useCallback(async (force = false) => {
@@ -259,9 +273,16 @@ export function Shell({
   }
 
   const value = useMemo(
-    () => ({ data, setData, refresh, statuses, statusPhase, refreshStatus, notify, openSearch: () => setSearchOpen(true) }),
-    [data, refresh, statuses, statusPhase, refreshStatus, notify],
+    () => ({ data, setData, refresh, savePreferences, statuses, statusPhase, refreshStatus, notify, openSearch: () => setSearchOpen(true) }),
+    [data, refresh, savePreferences, statuses, statusPhase, refreshStatus, notify],
   );
+
+  const navItems = nav.filter((item) => item.href !== "/admin" || data.access.canEditCatalog);
+  function openPreferences() {
+    setMenuOpen(false);
+    setMobileMenuOpen(false);
+    setPreferencesOpen(true);
+  }
 
   const mark = (data.settings.siteTitle.trim()[0] || "Y").toUpperCase();
 
@@ -288,7 +309,7 @@ export function Shell({
           </button>
           <div className="nav-right">
             <nav className="nav-links" aria-label="主导航">
-              {nav.map((item) => (
+              {navItems.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
@@ -324,6 +345,9 @@ export function Shell({
                     <p className="user-pop-name">{data.user.name}</p>
                     {data.user.email ? <p className="user-pop-sub">{data.user.email}</p> : null}
                   </div>
+                  <button type="button" className="text-btn" role="menuitem" onClick={openPreferences}>
+                    个人偏好
+                  </button>
                   <button type="button" className="text-btn" role="menuitem" onClick={() => void logout()}>
                     退出登录
                   </button>
@@ -343,7 +367,7 @@ export function Shell({
           {mobileMenuOpen ? (
             <div className="mobile-drawer" role="menu" aria-label="移动端导航菜单">
               <div className="mobile-drawer-links">
-                {nav.map((item) => (
+                {navItems.map((item) => (
                   <Link
                     key={item.href}
                     href={item.href}
@@ -361,6 +385,9 @@ export function Shell({
                   <p className="user-pop-name">{data.user.name}</p>
                   {data.user.email ? <p className="user-pop-sub">{data.user.email}</p> : null}
                 </div>
+                <button type="button" className="text-btn" role="menuitem" onClick={openPreferences}>
+                  个人偏好
+                </button>
                 <button type="button" className="text-btn danger-btn" role="menuitem" onClick={() => void logout()}>
                   退出登录
                 </button>
@@ -370,6 +397,7 @@ export function Shell({
         </header>
         {children}
       </div>
+      {preferencesOpen ? <PreferencesDialog onClose={() => setPreferencesOpen(false)} /> : null}
       {searchOpen ? <CommandPalette groups={data.groups} onClose={() => setSearchOpen(false)} /> : null}
       <div className="toasts" aria-live="polite">
         {toasts.map((toast) => (
@@ -398,6 +426,7 @@ export function Shell({
 
 function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onClose: () => void }) {
   const { openAppEditor } = useCatalogEditor();
+  const { data } = usePortal();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -454,16 +483,18 @@ function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onC
             {totalApps === 0 ? (
               <>
                 <span>还没有项目</span>
-                <button
-                  type="button"
-                  className="inv-btn"
-                  onClick={() => {
-                    onClose();
-                    openAppEditor({ app: null, groupId: groups[0]?.id ?? "" });
-                  }}
-                >
-                  {groups.length === 0 ? "新建分组" : "添加项目"}
-                </button>
+                {data.access.canEditCatalog ? (
+                  <button
+                    type="button"
+                    className="inv-btn"
+                    onClick={() => {
+                      onClose();
+                      openAppEditor({ app: null, groupId: groups[0]?.id ?? "" });
+                    }}
+                  >
+                    {groups.length === 0 ? "新建分组" : "添加项目"}
+                  </button>
+                ) : null}
               </>
             ) : (
               "没有匹配"
@@ -500,7 +531,7 @@ function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onC
                     window.location.assign(`/oidc?app=${encodeURIComponent(hit.appId)}`);
                   }}
                 >
-                  SSO
+                  {appSsoLabel(hit)}
                 </span>
               ) : null}
               <span className="command-host">{hit.host}</span>
