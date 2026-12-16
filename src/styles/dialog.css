@@ -8,14 +8,14 @@ dialog {
 }
 
 dialog::backdrop {
-  background: rgba(12, 11, 10, 0.46);
+  background: rgb(5 26 31 / 38%);
   backdrop-filter: blur(8px);
 }
 
 dialog.command {
   margin: 12vh auto auto;
-  width: min(560px, calc(100vw - 32px));
-  border-radius: var(--radius-lg);
+  width: min(680px, calc(100vw - 32px));
+  border-radius: var(--radius-xl);
   overflow: hidden;
   animation: surface-enter 0.14s ease;
 }
@@ -161,14 +161,24 @@ dialog.confirm {
   animation: surface-enter 0.14s ease;
 }
 
+.command-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px 12px 18px;
+  color: var(--ink-muted);
+  border-bottom: 1px solid var(--line);
+}
+
 .command input {
-  width: 100%;
-  padding: 15px 18px;
+  flex: 1;
+  padding: 0;
+  min-width: 0;
   background: transparent;
   border: none;
-  border-bottom: 1px solid var(--line);
-  font-size: 14.5px;
+  font-size: 16px;
   color: var(--ink);
+  text-overflow: ellipsis;
 }
 .command input::placeholder { color: var(--ink-faint); }
 
@@ -197,7 +207,20 @@ dialog.confirm {
 
 .command-primary { display: inline-flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
 .command-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.command-group { font-size: 11px; color: var(--ink-faint); white-space: nowrap; flex: none; }
+.command-group {
+  font-size: 12px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 560px) {
+  .command-row { flex-direction: column; align-items: stretch; gap: 5px; }
+  .command-row .command-meta { padding-left: 28px; max-width: 100%; }
+  .command-group { margin-left: auto; }
+}
 .command-meta { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 46%; }
 .command-host {
   font-family: var(--font-mono);
@@ -207,7 +230,14 @@ dialog.confirm {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.command-empty { padding: 24px 16px; color: var(--ink-muted); font-size: 13px; }
+.command-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 38px 16px;
+  color: var(--ink-muted);
+}
 .command-foot {
   display: flex;
   align-items: center;

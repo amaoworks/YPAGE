@@ -71,11 +71,11 @@ export function ThemeToggle({
       title={label}
     >
       {mode === "light" ? (
-        <Sun size={15} strokeWidth={1.8} aria-hidden="true" />
+        <Sun size={18} strokeWidth={1.8} aria-hidden="true" />
       ) : mode === "dark" ? (
-        <Moon size={15} strokeWidth={1.8} aria-hidden="true" />
+        <Moon size={18} strokeWidth={1.8} aria-hidden="true" />
       ) : (
-        <Monitor size={15} strokeWidth={1.8} aria-hidden="true" />
+        <Monitor size={18} strokeWidth={1.8} aria-hidden="true" />
       )}
     </button>
   );

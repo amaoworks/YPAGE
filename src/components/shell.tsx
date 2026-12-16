@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Menu, Search, X } from "lucide-react";
+import { Cable, ChevronDown, LayoutGrid, Menu, Search, Settings2, X } from "lucide-react";
 import { apiSend } from "@/lib/client/api";
 import type { PortalData, PortalPreferences, Probe, StatusPayload, StatusPhase } from "@/lib/portal-types";
 import type { PreferenceInput } from "@/lib/preferences";
@@ -34,9 +34,9 @@ type ToastItem = {
 };
 
 const nav = [
-  { href: "/", label: "目录" },
-  { href: "/admin", label: "管理" },
-  { href: "/oidc", label: "接入" },
+  { href: "/", label: "目录", icon: LayoutGrid },
+  { href: "/admin", label: "管理", icon: Settings2 },
+  { href: "/oidc", label: "接入", icon: Cable },
 ];
 
 const routeTitles: Record<string, string> = {
@@ -79,15 +79,17 @@ export function Shell({
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
-  const [shortcut, setShortcut] = useState("Ctrl K");
+  const [scrolled, setScrolled] = useState(false);
   const toastId = useRef(0);
   const toastTimers = useRef<Map<number, number>>(new Map());
   const menuRef = useRef<HTMLDivElement>(null);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const apple = /\b(Mac|iPhone|iPad|iPod)\b/i.test(navigator.platform) || /\bMac OS X\b/.test(navigator.userAgent);
-    if (apple) setShortcut("⌘K");
+    const onScroll = () => setScrolled(window.scrollY > 24);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   useEffect(() => {
@@ -284,29 +286,17 @@ export function Shell({
     setPreferencesOpen(true);
   }
 
-  const mark = (data.settings.siteTitle.trim()[0] || "Y").toUpperCase();
+  const name = displayName(data.user);
 
   return (
     <PortalContext.Provider value={value}>
       <CatalogEditorProvider setPendingRemovals={setPendingRemovals} commitRemoval={commitRemoval}>
-      <div className="shell">
-        <header className="nav" ref={mobileMenuRef}>
+      <div className={pathname === "/" ? "shell home-shell" : "shell"}>
+        <header className={scrolled ? "nav scrolled" : "nav"} ref={mobileMenuRef}>
           <Link href="/" className="brand">
-            <span className="logo-sq" aria-hidden="true">{mark}</span>
+            <span className="brand-mark" aria-hidden="true" />
             <span className="brand-name">{data.settings.siteTitle}</span>
           </Link>
-          <button
-            type="button"
-            className="search-pill"
-            aria-keyshortcuts="Control+K Meta+K /"
-            onClick={() => setSearchOpen(true)}
-          >
-            <span className="search-pill-label">
-              <Search size={14} strokeWidth={1.8} aria-hidden="true" />
-              <span>搜索应用、服务或拼音…</span>
-            </span>
-            <kbd>{shortcut}</kbd>
-          </button>
           <div className="nav-right">
             <nav className="nav-links" aria-label="主导航">
               {navItems.map((item) => (
@@ -316,17 +306,19 @@ export function Shell({
                   className={isActive(pathname, item.href) ? "nav-link active" : "nav-link"}
                   aria-current={isActive(pathname, item.href) ? "page" : undefined}
                 >
+                  <item.icon size={16} strokeWidth={1.8} aria-hidden="true" />
                   {item.label}
                 </Link>
               ))}
             </nav>
             <button
               type="button"
-              className="nav-link icon-only mobile-only"
+              className="nav-link icon-only nav-search"
               aria-label="搜索应用"
+              aria-keyshortcuts="Control+K Meta+K /"
               onClick={() => setSearchOpen(true)}
             >
-              <Search size={15} strokeWidth={1.8} aria-hidden="true" />
+              <Search size={18} strokeWidth={1.8} aria-hidden="true" />
             </button>
             <ThemeToggle initialTheme={initialTheme} defaultTheme={data.settings.defaultTheme} />
             <div className="user-menu desktop-only" ref={menuRef}>
@@ -337,7 +329,9 @@ export function Shell({
                 aria-haspopup="menu"
                 onClick={() => setMenuOpen((open) => !open)}
               >
-                {displayName(data.user)}
+                <span className="avatar" aria-hidden="true">{Array.from(name)[0].toUpperCase()}</span>
+                <span className="sr-only">{name}</span>
+                <ChevronDown size={14} aria-hidden="true" />
               </button>
               {menuOpen ? (
                 <div className="user-pop" role="menu">
@@ -361,7 +355,7 @@ export function Shell({
               aria-expanded={mobileMenuOpen}
               onClick={() => setMobileMenuOpen((open) => !open)}
             >
-              {mobileMenuOpen ? <X size={16} strokeWidth={1.8} /> : <Menu size={16} strokeWidth={1.8} />}
+              {mobileMenuOpen ? <X size={19} strokeWidth={1.8} /> : <Menu size={19} strokeWidth={1.8} />}
             </button>
           </div>
           {mobileMenuOpen ? (
@@ -376,6 +370,7 @@ export function Shell({
                     aria-current={isActive(pathname, item.href) ? "page" : undefined}
                     onClick={() => setMobileMenuOpen(false)}
                   >
+                    <item.icon size={16} strokeWidth={1.8} aria-hidden="true" />
                     {item.label}
                   </Link>
                 ))}
@@ -425,7 +420,7 @@ export function Shell({
 }
 
 function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onClose: () => void }) {
-  const { openAppEditor } = useCatalogEditor();
+  const { openGroupEditor, openAppEditor } = useCatalogEditor();
   const { data } = usePortal();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(0);
@@ -451,32 +446,40 @@ function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onC
   return (
     <Modal onClose={onClose} className="command" labelledBy="command-title">
       <h2 id="command-title" className="sr-only">搜索项目</h2>
-      <input
-        ref={inputRef}
-        role="combobox"
-        aria-expanded="true"
-        aria-controls="search-list"
-        aria-autocomplete="list"
-        aria-activedescendant={hits[index] ? `hit-${hits[index].appId}` : undefined}
-        placeholder="搜索项目名称、拼音、描述或域名…"
-        value={query}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          setSelected(0);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown") {
-            event.preventDefault();
-            setSelected(stepIndex(index, 1, hits.length));
-          } else if (event.key === "ArrowUp") {
-            event.preventDefault();
-            setSelected(stepIndex(index, -1, hits.length));
-          } else if (event.key === "Enter" && hits[index]) {
-            event.preventDefault();
-            choose(hits[index]);
-          }
-        }}
-      />
+      <div className="command-search">
+        <Search size={19} aria-hidden="true" />
+        <input
+          ref={inputRef}
+          aria-labelledby="command-title"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="search-list"
+          aria-autocomplete="list"
+          aria-activedescendant={hits[index] ? `hit-${hits[index].appId}` : undefined}
+          placeholder="搜索项目名称、拼音、描述或域名…"
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setSelected(0);
+          }}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "ArrowDown") {
+              event.preventDefault();
+              setSelected(stepIndex(index, 1, hits.length));
+            } else if (event.key === "ArrowUp") {
+              event.preventDefault();
+              setSelected(stepIndex(index, -1, hits.length));
+            } else if (event.key === "Enter" && hits[index]) {
+              event.preventDefault();
+              choose(hits[index]);
+            }
+          }}
+        />
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭搜索">
+          <X size={16} aria-hidden="true" />
+        </button>
+      </div>
       <div className="command-list" id="search-list" role="listbox">
         {hits.length === 0 ? (
           <div className="command-empty">
@@ -489,7 +492,8 @@ function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onC
                     className="inv-btn"
                     onClick={() => {
                       onClose();
-                      openAppEditor({ app: null, groupId: groups[0]?.id ?? "" });
+                      if (groups.length === 0) openGroupEditor(null);
+                      else openAppEditor({ app: null, groupId: groups[0].id });
                     }}
                   >
                     {groups.length === 0 ? "新建分组" : "添加项目"}
@@ -516,7 +520,7 @@ function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onC
             }}
           >
             <span className="command-primary">
-              <AppIcon app={hit} size={15} />
+              <AppIcon app={hit} size={19} />
               <span className="command-name">{hit.name}</span>
               <span className="command-group">{hit.groupName}</span>
             </span>

@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
-import { FolderPlus, Layers, Pencil, Pin, Plus } from "lucide-react";
+import {
+  ArrowRight, ArrowUpRight, FolderPlus, LayoutGrid, Pencil, Pin, Plus,
+  RefreshCw, Search, ShieldCheck, Upload,
+} from "lucide-react";
 import type { App } from "@/lib/db/schema";
 import type { Probe, StatusPhase } from "@/lib/portal-types";
 import {
@@ -28,7 +31,7 @@ import { useCatalogEditor } from "@/components/catalog-editors";
 import { usePortal } from "@/components/portal-context";
 import { openTarget } from "@/components/shell";
 
-const accents = ["t-terracotta", "t-sage", "t-ochre", "t-slate", "t-bronze", "t-plum"];
+const accents = ["t-terracotta", "t-sage", "t-ochre", "t-slate", "t-ocean", "t-plum"];
 
 function accentClass(key: string): string {
   let hash = 0;
@@ -39,8 +42,9 @@ function accentClass(key: string): string {
 export function HomeView() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { data, statuses, statusPhase, refresh, refreshStatus, savePreferences, notify } = usePortal();
+  const { data, statuses, statusPhase, refresh, refreshStatus, savePreferences, notify, openSearch } = usePortal();
   const { openGroupEditor, openAppEditor } = useCatalogEditor();
+  const [shortcut, setShortcut] = useState("Ctrl K");
   const [refreshing, setRefreshing] = useState(false);
   const [pinSaving, setPinSaving] = useState(false);
   const [usage, setUsage] = useState<UsageMap>({});
@@ -100,6 +104,10 @@ export function HomeView() {
   const trackVisit = useCallback((appId: string) => {
     setUsage((current) => recordUsage(subject, current, appId));
   }, [subject]);
+
+  useEffect(() => {
+    if (/Mac|iPhone|iPad|iPod/i.test(navigator.platform) || /Mac OS X/.test(navigator.userAgent)) setShortcut("⌘ K");
+  }, []);
 
   useEffect(() => {
     setUsage(readUsageMap(subject));
@@ -184,37 +192,43 @@ export function HomeView() {
     event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]?.focus();
   }
 
-  const footerLeft =
-    data.settings.siteSubtitle ||
-    (data.settings.siteTitle !== data.oidc.brandName ? data.settings.siteTitle : `共 ${totalApps} 个项目`);
+  const showHealth = data.settings.showHealthStatus && probed.length > 0;
 
   return (
-    <div className="page">
+    <div className="page catalog-page">
       <div className="hero">
-        <div>
-          <div className="hero-eyebrow">
-            <span className="hero-eyebrow-dot" aria-hidden="true" />
-            <span>{data.settings.siteTitle}</span>
-            <span aria-hidden="true">·</span>
-            <span>{data.oidc.brandName}</span>
-          </div>
-          <h1 className="hero-title">欢迎回来，{displayName(data.user)}</h1>
-          <p className="hero-sub">{data.settings.siteSubtitle || `已通过 ${data.oidc.brandName} 登录`}</p>
-        </div>
-        {totalApps > 0 ? (
+        <h1 className="hero-title">欢迎回来，<bdi>{displayName(data.user)}</bdi></h1>
+        <p className="hero-sub">{data.settings.siteSubtitle || data.settings.siteTitle}</p>
+        <button
+          type="button"
+          className="hero-search"
+          aria-keyshortcuts="Control+K Meta+K /"
+          aria-haspopup="dialog"
+          onClick={openSearch}
+        >
+          <Search size={20} strokeWidth={1.8} aria-hidden="true" />
+          <span>搜索项目、描述或域名，支持拼音…</span>
+          <kbd className="desktop-hint">{shortcut}</kbd>
+        </button>
+        {showHealth || ssoCount > 0 ? (
           <div className="stat-chips">
-            {data.settings.showHealthStatus && probed.length > 0 ? (
-              <span className="chip"><span className={`dot ${tone}`} />{summary}</span>
-            ) : (
-              <span className="chip">{data.groups.length} 分组 · {totalApps} 项目</span>
-            )}
-            {ssoCount > 0 ? (
-              <Link href="/oidc" className="chip"><span className="dot sso" />{ssoCount} 个 SSO 已验证</Link>
-            ) : null}
-            {data.settings.showHealthStatus && probed.length > 0 ? (
-              <button type="button" className="chip" onClick={() => void forceRefresh()} disabled={refreshing}>
-                {refreshing ? "正在刷新" : "刷新状态"}
+            {showHealth ? (
+              <button
+                type="button"
+                className="chip"
+                title="刷新状态"
+                aria-label={refreshing ? "正在刷新" : `刷新状态，${summary}`}
+                onClick={() => void forceRefresh()}
+                disabled={refreshing}
+              >
+                <span className={`dot ${tone}`} />{refreshing ? "正在刷新" : summary}
+                <RefreshCw size={13} aria-hidden="true" />
               </button>
+            ) : null}
+            {ssoCount > 0 ? (
+              <Link href="/oidc" className="chip">
+                <ShieldCheck size={15} aria-hidden="true" />{ssoCount} 个 SSO 已验证
+              </Link>
             ) : null}
           </div>
         ) : null}
@@ -232,6 +246,7 @@ export function HomeView() {
               className={activeGroup === "all" ? "seg-tab active" : "seg-tab"}
               onClick={() => selectGroup("all")}
             >
+              <LayoutGrid size={15} aria-hidden="true" />
               <span>全部</span>
               <span className="seg-count">{totalApps}</span>
             </button>
@@ -273,19 +288,16 @@ export function HomeView() {
           <section className="group-section" aria-labelledby="group-quick">
             <div className="group-head">
               <div className="group-head-lead">
-                <span className="group-index" aria-hidden="true">PIN</span>
-                <div>
-                  <h2 className="group-title" id="group-quick">常用与置顶</h2>
-                </div>
+                <Pin size={17} aria-hidden="true" />
+                <h2 className="group-title" id="group-quick">常用与置顶</h2>
+                <span className="group-count">{quickApps.length} 个</span>
               </div>
-              <span className="group-head-rule" aria-hidden="true" />
               <span className="section-actions">
                 {hasRecentOnly ? (
                   <button type="button" className="link-subtle" onClick={clearRecent}>
                     清除访问记录
                   </button>
                 ) : null}
-                <span className="group-count">{quickApps.length} 个项目</span>
               </span>
             </div>
             <div className="bento-grid">
@@ -311,49 +323,48 @@ export function HomeView() {
         {data.groups.length === 0 ? (
           <section className="empty-stage" aria-labelledby="empty-stage-title">
             <div className="empty-stage-inner">
-              <span className="empty-emblem" aria-hidden="true">
-                <Layers size={22} strokeWidth={1.65} />
-              </span>
-              <span className="mono">EMPTY WORKSPACE</span>
-              <h2 className="empty-title" id="empty-stage-title">{canEditCatalog ? "从第一个分组开始" : "暂无可查看的项目"}</h2>
+              <span className="empty-emblem" aria-hidden="true" />
+              <h2 className="empty-title" id="empty-stage-title">
+                {canEditCatalog ? "从第一个分组开始" : "暂无可查看的项目"}
+              </h2>
+              <p className="empty-desc">
+                {canEditCatalog ? "创建分组，收纳常用的网站、项目和工具。" : "请联系管理员为你分配项目访问权限。"}
+              </p>
               {canEditCatalog ? (
                 <div className="empty-actions">
                   <button type="button" className="inv-btn" onClick={() => openGroupEditor(null)}>
-                    <Plus size={14} strokeWidth={2} aria-hidden="true" />
+                    <Plus size={17} strokeWidth={2} aria-hidden="true" />
                     新建分组
                   </button>
-                  {canManageSite ? <Link href="/admin?tab=backup" className="text-btn">导入备份</Link> : null}
+                  {canManageSite ? (
+                    <Link href="/admin?tab=backup" className="text-btn">
+                      <Upload size={16} aria-hidden="true" />导入备份
+                    </Link>
+                  ) : null}
                 </div>
               ) : null}
             </div>
           </section>
         ) : null}
 
-        {visible.map((group, groupIndex) => {
+        {visible.map((group) => {
           const groupIcon = formatGroupIcon(group.icon);
-          const indexLabel = String(groupIndex + 1).padStart(2, "0");
           return (
             <section key={group.id} className="group-section" aria-labelledby={`group-${group.id}`}>
               <div className="group-head">
                 <div className="group-head-lead">
-                  <span className="group-index" aria-hidden="true">{indexLabel}</span>
-                  <div>
-                    <h2 className="group-title" id={`group-${group.id}`}>
-                      {groupIcon ? `${groupIcon} ` : ""}
-                      {group.name}
-                    </h2>
-                    {group.description ? <p className="group-desc">{group.description}</p> : null}
-                  </div>
+                  <h2 className="group-title" id={`group-${group.id}`}>
+                    {groupIcon ? `${groupIcon} ` : ""}
+                    {group.name}
+                  </h2>
+                  <span className="group-count">{group.apps.length} 个</span>
+                  {group.description ? <p className="group-desc">{group.description}</p> : null}
                 </div>
-                <span className="group-head-rule" aria-hidden="true" />
-                <span className="section-actions">
-                  {canEditCatalog ? (
-                    <button type="button" className="link-subtle" onClick={() => openGroupEditor(group)}>
-                      编辑分组
-                    </button>
-                  ) : null}
-                  <span className="group-count">{group.apps.length} 个项目</span>
-                </span>
+                {canEditCatalog ? (
+                  <button type="button" className="link-subtle" onClick={() => openGroupEditor(group)}>
+                    <Pencil size={13} aria-hidden="true" />编辑分组
+                  </button>
+                ) : null}
               </div>
               {group.apps.length > 0 ? (
                 <div className="bento-grid">
@@ -394,11 +405,12 @@ export function HomeView() {
       </main>
 
       <footer className="foot-strip">
-        <span>{footerLeft}</span>
-        <span>
-          <span className="desktop-hint">快捷键：1–9 快速打开 · </span>
-          <Link href="/oidc" className="foot-link">{data.oidc.brandName} · 跨域名单点登录</Link>
-        </span>
+        <Link href="/oidc" className="foot-link">
+          <ShieldCheck size={15} aria-hidden="true" />已通过 {data.oidc.brandName} 登录
+        </Link>
+        {totalApps > 0 ? (
+          <span className="desktop-hint">{data.groups.length} 个分组 · {totalApps} 个项目　/　按 1–9 快速打开</span>
+        ) : null}
       </footer>
     </div>
   );
@@ -452,7 +464,7 @@ function AppCell({
 }) {
   const pictorial = app.iconType === "favicon" || app.iconType === "image";
   const tone = probeTone(probe);
-  const label = !probe ? "···" : probe.status === "offline" ? "离线" : probeLabel(probe);
+  const label = probeLabel(probe);
   const sso = appSsoLabel(app);
   const ssoTitle = app.oidcVerifiedAt ? "绑定的客户端已成功用授权码换取令牌" : undefined;
 
@@ -467,10 +479,10 @@ function AppCell({
           aria-label={`打开 ${app.name}`}
           onClick={onVisit}
         />
-        <div>
+        <div className={showProbe ? "bento-body has-probe" : "bento-body"}>
           <div className="bento-top">
             <span className={pictorial ? "squircle squircle-plain" : `squircle ${accentClass(app.id)}`}>
-              <AppIcon app={app} size={pictorial ? 22 : 20} />
+              <AppIcon app={app} size={pictorial ? 30 : 25} />
             </span>
             <span className="bento-top-right">
               {showProbe ? (
@@ -478,9 +490,8 @@ function AppCell({
                   <span className={`dot ${tone}`} />
                   {label}
                 </span>
-              ) : (
-                <span className="arrow" aria-hidden="true">{app.openInNewTab ? "↗" : "→"}</span>
-              )}
+              ) : null}
+              {shortcutNumber ? <kbd className="kbd-hint" aria-hidden="true">{shortcutNumber}</kbd> : null}
             </span>
           </div>
           <div className="bento-name">{app.name}</div>
@@ -489,13 +500,14 @@ function AppCell({
         <div className="bento-foot">
           <span className="host">{appHost(app.url)}</span>
           <span className="badges">
-            {shortcutNumber ? <kbd className="kbd-hint" aria-hidden="true">{shortcutNumber}</kbd> : null}
             {sso ? (
               onOpenConnect ? (
                 <button type="button" className="badge-pass" title={ssoTitle} onClick={onOpenConnect}>{sso}</button>
               ) : <span className="badge-pass" title={ssoTitle}>{sso}</span>
             ) : null}
-            {showProbe ? <span className="arrow" aria-hidden="true">{app.openInNewTab ? "↗" : "→"}</span> : null}
+            <span className="arrow" aria-hidden="true">
+              打开{app.openInNewTab ? <ArrowUpRight size={15} /> : <ArrowRight size={15} />}
+            </span>
           </span>
         </div>
       </div>
@@ -508,7 +520,7 @@ function AppCell({
             title="编辑"
             onClick={onEdit}
           >
-            <Pencil size={12} strokeWidth={2} />
+            <Pencil size={14} strokeWidth={2} />
           </button>
         ) : null}
         <button
@@ -520,7 +532,7 @@ function AppCell({
           title={pinned ? "取消置顶" : "置顶到常用"}
           onClick={onTogglePin}
         >
-          <Pin size={12} strokeWidth={2} />
+          <Pin size={14} strokeWidth={2} />
         </button>
       </div>
     </div>

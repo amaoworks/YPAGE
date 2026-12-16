@@ -45,7 +45,7 @@ export function probeTone(probe: Pick<Probe, "status" | "latencyMs"> | undefined
 
 export function probeLabel(probe: Pick<Probe, "status" | "httpStatus" | "latencyMs"> | undefined): string {
   if (!probe) return "···";
-  if (probe.status === "offline") return "OFF";
+  if (probe.status === "offline") return "离线";
   if (probe.status === "degraded" && probe.httpStatus !== null) return `HTTP ${probe.httpStatus}`;
   return `${probe.latencyMs}ms`;
 }

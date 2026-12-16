@@ -12,7 +12,7 @@ const { oidcInternalOrigin } = await import("@/lib/oidc/paths");
 const { finishOidc, startOidc } = await import("@/lib/auth/oidc");
 const { issueAuthToken, makeSessionUser, getCurrentSession } = await import("@/lib/auth/session");
 const { newApp, newGroup } = await import("@/lib/db/schema");
-const { createApp, createGroup, listApps } = await import("@/lib/db/store");
+const { createApp, createGroup, listApps, updateSettings } = await import("@/lib/db/store");
 
 const issuer = "https://page.example.org";
 const callback = "https://notes.example.org/auth/callback";
@@ -53,6 +53,27 @@ function location(response: Response, status = 303) {
   const target = response.headers.get("location");
   assert(target);
   return target;
+}
+
+async function themedPage(response: Response, theme: "light" | "dark" | "system") {
+  assert.match(response.headers.get("content-type") ?? "", /^text\/html/);
+  const html = await response.text();
+  const root = html.match(/<html\b[^>]*>/)?.[0];
+  assert(root);
+  if (theme === "system") assert.doesNotMatch(root, /\bclass=/);
+  else assert(root.includes(`class="${theme}"`), root);
+  assert.match(html, /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root:not\(\.light\)/);
+  const light = html.match(/:root\s*\{([^}]*)\}/)?.[1] ?? "";
+  const dark = html.match(/:root\.dark\s*\{([^}]*)\}/)?.[1] ?? "";
+  assert.match(light, /--bg:\s*#f4f8f8/);
+  assert.match(light, /--ink:\s*#162728/);
+  assert.match(light, /--accent:\s*#087666/);
+  assert.match(dark, /--bg:\s*#0e181c/);
+  assert.match(dark, /--ink:\s*#eff8f7/);
+  assert.match(dark, /--accent:\s*#73dec5/);
+  assert.match(html, /--inv-bg:\s*var\(--accent\)/);
+  assert.doesNotMatch(html, /#(?:f1ede6|0d0d0c|c84b24)\b/i);
+  return html;
 }
 
 const internalFetch: oidc.CustomFetch = (input, init) => {
@@ -107,6 +128,7 @@ test("built-in OIDC serves live clients, consent, refresh, revocation, and logou
   const bad = await browse(badRedirect.url);
   assert.equal(bad.status, 400);
   assert.equal(bad.headers.get("location"), null);
+  assert.match(await themedPage(bad, "system"), /认证请求失败/);
 
   const flow = await start(config, callback, "openid profile email groups offline_access", "consent");
   const noPkce = new URL(flow.url);
@@ -184,11 +206,37 @@ test("built-in OIDC serves live clients, consent, refresh, revocation, and logou
   assert.deepEqual(listClients(), []);
 
   const logoutClient = registerClient(input);
+  const passBrandName = `山 & "泉" '茶' </title><script>1</script>`;
+  const escapedBrand = "山 &amp; &quot;泉&quot; &#39;茶&#39; &lt;/title&gt;&lt;script&gt;1&lt;/script&gt;";
+  updateSettings({ passBrandName, defaultTheme: "dark" });
+  browserCookies.set("ypage-theme", "light");
   const logoutPage = await browse(`/logout?client_id=${logoutClient.clientId}&post_logout_redirect_uri=${encodeURIComponent(logoutCallback)}&state=test-state`);
-  const xsrf = (await logoutPage.text()).match(/name="xsrf" value="([^"]+)"/)?.[1];
+  const logoutHtml = await themedPage(logoutPage, "light");
+  assert(logoutHtml.includes(`<title>退出 ${escapedBrand}</title>`));
+  assert(logoutHtml.includes(`<h1>退出 ${escapedBrand}</h1>`));
+  assert.doesNotMatch(logoutHtml, /<script>|YPASS/);
+  assert.match(logoutHtml, /<form id="op\.logoutForm"/);
+  assert.match(logoutHtml, /<button [^>]*form="op\.logoutForm" name="logout" value="yes"/);
+  const xsrf = logoutHtml.match(/name="xsrf" value="([^"]+)"/)?.[1];
   assert(xsrf);
   assert.equal(location(await browse("/logout/confirm", { xsrf, logout: "yes" })), logoutCallback + "?state=test-state");
   assert.equal(await getCurrentSession(portalToken), null);
+
+  browserCookies.delete("ypage-theme");
+  const successHtml = await themedPage(await browse("/logout/success"), "dark");
+  assert(successHtml.includes(`<title>已退出 ${escapedBrand}</title>`));
+  assert(successHtml.includes(`<h1>已退出 ${escapedBrand}</h1>`));
+  assert.doesNotMatch(successHtml, /<script>|YPASS/);
+  assert(successHtml.includes(`href="${issuer}"`));
+
+  updateSettings({ defaultTheme: "light" });
+  for (const [cookie, theme] of [["invalid", "light"], ["dark", "dark"], ["system", "system"]] as const) {
+    browserCookies.set("ypage-theme", cookie);
+    const error = await browse("/logout?client_id=unknown", undefined, issuer, true, "text/html");
+    assert.equal(error.status, 400);
+    assert.match(await themedPage(error, theme), /应用未注册或已停用/);
+  }
+  browserCookies.delete("ypage-theme");
 
   await addAccount(accountInput.parse({ username: "member", password: "test-password" }));
   const nextPortal = await startOidc("/");

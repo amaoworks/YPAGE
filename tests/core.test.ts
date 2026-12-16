@@ -93,7 +93,7 @@ describe("view & search helpers", () => {
 
     const offline = { status: "offline" as const, httpStatus: null, latencyMs: 4001, checkedAt: "2026-11-24T10:00:00.000Z" };
     assert.equal(probeTone(offline), "offline");
-    assert.equal(probeLabel(offline), "OFF");
+    assert.equal(probeLabel(offline), "离线");
   });
 
   it("handles multi-codepoint emoji group icons, urls, icon names, and API error localization", () => {

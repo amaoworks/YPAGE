@@ -17,30 +17,30 @@ flowchart LR
 ## 2. 技术选型
 
 - **OIDC Provider**：[`oidc-provider`](https://github.com/panva/node-oidc-provider) v9（OpenID 官方认证，与项目已用的 `openid-client` / `jose` 同源），在 [next.config.ts](../next.config.ts) 中加入 `serverExternalPackages`。
-- **同进程内部端口**：在 [instrumentation.ts](../src/instrumentation.ts)（`NEXT_RUNTIME === "nodejs"`）中通过 [startOidcServer()](../src/lib/oidc/provider.ts#L102-L146) 启动监听 `127.0.0.1:3001` 的 HTTP 服务，使用 `globalThis` 防止重复启动；不修改 Next.js standalone 的启动入口。
+- **同进程内部端口**：在 [instrumentation.ts](../src/instrumentation.ts)（`NEXT_RUNTIME === "nodejs"`）中通过 [startOidcServer()](../src/lib/oidc/provider.ts#L194-L239) 启动监听 `127.0.0.1:3001` 的 HTTP 服务，使用 `globalThis` 防止重复启动；不修改 Next.js standalone 的启动入口。
 - **路由分发**：[proxy.ts](../src/proxy.ts#L19-L26) 在 `host` 匹配 `issuer` 时，将 [paths.ts](../src/lib/oidc/paths.ts) 中定义的 OIDC 协议端点以及 `POST /interaction/[uid]` 改写到 `http://127.0.0.1:3001`；`GET /interaction/[uid]` 仍由 Next.js 页面渲染。
 
 ## 3. 数据模型（SQLite）
 
-定义于 [src/lib/db/index.ts](../src/lib/db/index.ts)，所有认证与业务数据共用一个 SQLite 文件（WAL 模式、`PRAGMA user_version = 5`）：
+定义于 [src/lib/db/index.ts](../src/lib/db/index.ts)，所有认证与业务数据共用一个 SQLite 文件（WAL 模式、`PRAGMA user_version = 6`）：
 
 | 表 | 关键字段与用途 |
 |---|---|
 | `installation` | `site, issuer, owner, clientSecret, sessionSecret, ready`。单行安装记录，`ready` 固定为 `1` |
-| `users` | `id(UUID), username(UNIQUE), email, password_hash(scrypt), disabled, created_at`。`id` 即 OIDC 的 `sub` |
+| `users` | `id(UUID), username(UNIQUE), email, password_hash(scrypt), disabled, can_edit_catalog, created_at`。`id` 即 OIDC 的 `sub` |
 | `directory_groups` / `directory_group_members` | 用户组名称及账号成员关系。`groups` 声明使用用户组名称 |
-| `oidc_clients` | `client_id(app_<hex>), client_secret, name, redirect_uris(JSON), post_logout_redirect_uris(JSON), token_endpoint_auth_method, skip_consent, created_at`。provider 每次请求实时读取，注册/编辑/删除立即生效 |
+| `oidc_clients` | `client_id(app_<hex>), client_secret, name, redirect_uris(JSON), post_logout_redirect_uris(JSON), token_endpoint_auth_method, skip_consent, verified_at, allowed_group_ids(JSON), created_at`。provider 每次请求实时读取，注册/编辑/删除立即生效 |
 | `oidc_payloads` | `type, id, payload(JSON), grant_id, uid, user_code, client_id, account_id, portal_sid, expires_at, consumed_at`。存储 Session、Interaction、AuthorizationCode、RefreshToken、Grant 等，每分钟定时清理过期记录 |
 | `oidc_keys` | `kid, jwk, created_at, retired_at`。首次加载时自动生成 2048 位 RS256 与 P-256 ES256 签名密钥（[keys.ts](../src/lib/oidc/keys.ts)） |
 
 实现细节：
 - [SqliteAdapter](../src/lib/oidc/adapter.ts) 在写入时校验 `client_id` 存在、`account_id` 未被禁用、`grant_id` 有效；`consume()` 使用带 `consumed_at IS NULL` 条件的原子 `UPDATE` 防止授权码重放。
-- `ypage` 内置客户端不落 `oidc_clients` 表，由 [clientMetadata()](../src/lib/oidc/clients.ts#L111-L136) 基于 `installation` 动态组装（强制 `skipConsent`）。
+- `ypage` 内置客户端不落 `oidc_clients` 表，由 [clientMetadata()](../src/lib/oidc/clients.ts#L139-L164) 基于 `installation` 动态组装（强制 `skipConsent`）。
 - 客户端密钥需要明文存储以支持 `client_secret_post` / `client_secret_basic` 验证，仅初始化管理员可在 `/oidc` 查看和复制。
 
 ## 4. Provider 配置与端点
 
-配置位于 [src/lib/oidc/provider.ts](../src/lib/oidc/provider.ts#L20-L93)：
+配置位于 [src/lib/oidc/provider.ts](../src/lib/oidc/provider.ts#L94-L185)：
 
 - **协议约束**：仅开启 `response_types: ["code"]`，支持 PKCE（客户端携带时严格校验，也兼容不发 PKCE 的服务端机密客户端），支持 `client_secret_post`（默认）和 `client_secret_basic`，`conformIdTokenClaims: false` 以便直接从 ID Token 读取已授权的用户声明。
 - **Scope 与 Claims**：`openid`、`profile`（`name`、`preferred_username`）、`email`、`groups`、`offline_access`。
@@ -51,19 +51,20 @@ flowchart LR
   - `/logout`（及 `/logout/confirm`、`/logout/success`）
 - **Cookie 与代理**：`provider.proxy = true`，分发层根据 `installation.issuer` 写入 `x-forwarded-proto` 与 `x-forwarded-host`；Cookie 均启用 `signed`、`httpOnly`、`sameSite: "lax"`、`secure: true`。
 - **TTL**：Interaction 5 分钟，AuthorizationCode 60 秒，AccessToken / IdToken 1 小时，Session / Grant / RefreshToken 30 天。
-- **跳过授权确认**：`loadExistingGrant` 对 `ypage` 及开启 `skip_consent` 的客户端自动创建或补充 Grant。
+- **跳过授权确认与访问控制**：`loadExistingGrant` 与 `findAccount` 检查客户端 `allowed_group_ids` 访问范围，对 `ypage` 及开启 `skip_consent` 的客户端自动创建或补充 Grant；授权码首次成功换取令牌时记录 `verified_at`。
+- **登出与错误页主题同步**：`/logout` 确认页、登出完成页及 OIDC 错误页读取 `ypage-theme` Cookie（回退至站点 `defaultTheme`）与 `passBrandName`，与门户共用同一套浅/深主题配色。
 
 ## 5. 登录与授权确认
 
 登录与授权页复用 `oidc-provider` 原生的签名交互 Cookie 校验机制：
 
-1. **页面渲染（`GET /interaction/[uid]`）**：[src/app/interaction/[uid]/page.tsx](../src/app/interaction/%5Buid%5D/page.tsx) 在服务端带上浏览器 Cookie 请求内部监听器的 `GET /interaction/[uid]`，由 [handleInteraction()](../src/lib/oidc/interaction.ts#L56-L118) 调用 `provider.interactionDetails(req, res)` 校验 Cookie 与客户端后返回 JSON，再渲染登录或授权确认表单。
+1. **页面渲染（`GET /interaction/[uid]`）**：[src/app/interaction/[uid]/page.tsx](../src/app/interaction/%5Buid%5D/page.tsx) 在服务端带上浏览器 Cookie 请求内部监听器的 `GET /interaction/[uid]`，由 [handleInteraction()](../src/lib/oidc/interaction.ts#L58-L146) 调用 `provider.interactionDetails(req, res)` 校验 Cookie 与客户端后返回 JSON，再渲染登录或授权确认表单。
 2. 浏览器将表单提交到认证域名的 `POST /interaction/[uid]`，服务端校验来源并调用 `provider.interactionResult()` 保存结果，随后直接返回 `303` 重定向恢复授权流程并跳回业务应用的回调地址。
    授权确认页显示当前账号及应用名称、当前回调地址的域名和 favicon。图标请求复用同一交互的 Cookie 校验。
 3. **基础防护**：
    - 拒绝跨站提交（`Sec-Fetch-Site === "cross-site"` 或 `Origin` 不匹配 `issuer`）；
    - 限制表单体积（8 KiB）与 `application/x-www-form-urlencoded`；
-   - 密码验证（[directory.ts](../src/lib/directory.ts#L36-L60)）使用 `scrypt`（`N=32768, r=8, p=1`）+ `timingSafeEqual`；
+   - 密码验证（[directory.ts](../src/lib/directory.ts#L35-L67)）使用 `scrypt`（`N=32768, r=8, p=1`）+ `timingSafeEqual`；
    - 按用户名做轻量失败节流（5 分钟内连续失败 10 次触发临时限流，登录成功即清零），不依赖反代的 `X-Forwarded-For` 配置。
 
 ## 6. YPAGE 自身登录与会话联动
