@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sparkles, X } from "lucide-react";
-import type { App } from "@/lib/db/schema";
+import type { App, Group } from "@/lib/db/schema";
 import { apiSend } from "@/lib/client/api";
 import type { PortalGroup } from "@/lib/portal-types";
-import { appSsoLabel, isHttpUrl, suggestCallbackUrl, toIconName } from "@/lib/view";
+import { CallbackSelect } from "@/components/ui/callback-select";
+import { type CallbackPreset, appSsoLabel, isHttpUrl, suggestCallbackUrl, toIconName } from "@/lib/view";
 import { AppIcon, isKnownLucideIcon } from "@/components/app-icon";
 import { Field } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
@@ -22,7 +23,8 @@ export function GroupEditor({
   onClose: () => void;
   onDelete: (group: PortalGroup) => void;
 }) {
-  const { refresh, notify } = usePortal();
+  const { setData, refreshAfterWrite, notify } = usePortal();
+  const [createKey] = useState(() => crypto.randomUUID());
   const initialName = group?.name ?? "";
   const initialDescription = group?.description ?? "";
   const initialIcon = group?.icon ?? "";
@@ -46,6 +48,7 @@ export function GroupEditor({
   }
 
   async function save() {
+    if (saving) return;
     const payload = { name: name.trim(), description: description.trim(), icon: icon.trim() };
     if (!payload.name) {
       setError("名称不能为空");
@@ -54,9 +57,15 @@ export function GroupEditor({
     setSaving(true);
     setError("");
     try {
-      if (group) await apiSend(`/api/groups/${group.id}`, "PATCH", payload);
-      else await apiSend("/api/groups", "POST", payload);
-      await refresh();
+      const saved = group
+        ? await apiSend<Group>(`/api/groups/${group.id}`, "PATCH", payload)
+        : await apiSend<Group>("/api/groups", "POST", payload, { "Idempotency-Key": createKey });
+      setData((current) => ({
+        ...current, groups: current.groups.some((item) => item.id === saved.id)
+          ? current.groups.map((item) => item.id === saved.id ? { ...item, ...saved } : item)
+          : [...current.groups, { ...saved, apps: [] }],
+      }));
+      refreshAfterWrite();
       notify(group ? "分组已更新" : "分组已创建", { tone: "success" });
       onClose();
     } catch (caught) {
@@ -166,18 +175,21 @@ export function AppEditor({
   onClose: () => void;
   onDelete: (app: App) => void;
 }) {
-  const { data, refresh, notify } = usePortal();
+  const { data, setData, refreshAfterWrite, notify } = usePortal();
+  const [createKey] = useState(() => crypto.randomUUID());
   const router = useRouter();
   const options = data.connectionOptions;
   const [initial] = useState(() => ({
     groupId: app?.groupId ?? groupId,
     name: app?.name ?? "",
+    aliases: app?.aliases ?? "",
     description: app?.description ?? "",
     url: app?.url ?? initialUrl ?? "https://",
     iconType: (app?.iconType ?? "favicon") as App["iconType"],
     iconValue: app?.iconValue ?? "",
     oidcSelection: app?.oidcClientId ?? (app?.ssoEnabled ? "legacy" : ""),
     callback: "",
+    preset: "custom" as CallbackPreset,
     allowedGroupIds: app?.allowedGroupIds ?? null,
     healthCheckEnabled: app?.healthCheckEnabled ?? false,
     healthCheckUrl: app?.healthCheckUrl ?? "",
@@ -193,30 +205,12 @@ export function AppEditor({
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
 
+  const healthField = useRef<HTMLInputElement>(null);
+  const metaRequest = useRef<AbortController | null>(null);
+  const edited = useRef(new Set<string>());
   useEffect(() => {
-    if (app) return;
-    const target = (initialUrl ?? "").trim();
-    if (!isHttpUrl(target)) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const meta = await apiSend<{ title: string; description: string }>(
-          `/api/meta?url=${encodeURIComponent(target)}`,
-          "GET",
-        );
-        if (cancelled || (!meta.title && !meta.description)) return;
-        setDraft((current) => ({
-          ...current,
-          name: current.name.trim() ? current.name : meta.title || current.name,
-          description: current.description.trim() ? current.description : meta.description || current.description,
-        }));
-      } catch {
-        // The address is still usable if the title cannot be read.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+    if (!app && initialUrl) void identifyMeta(false, initialUrl.trim());
+    return () => metaRequest.current?.abort();
   }, [app, initialUrl]);
 
   useEffect(() => {
@@ -249,6 +243,12 @@ export function AppEditor({
         : "单个 Emoji 表情";
 
   function update<K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) {
+    if (key === "url") {
+      metaRequest.current?.abort();
+      setFetchingMeta(false);
+    }
+    if (key === "name" || key === "description") edited.current.add(key);
+    if (key === "healthCheckEnabled") setError("");
     setDraft((current) => ({ ...current, [key]: value }));
     setConfirmDiscard(false);
   }
@@ -272,45 +272,53 @@ export function AppEditor({
     onClose();
   }
 
-  async function identifyMeta(manual = false) {
-    const target = draft.url.trim();
-    if (!isHttpUrl(target) || fetchingMeta) return;
+  async function identifyMeta(manual = false, target = draft.url.trim()) {
+    if (!isHttpUrl(target)) return;
+    metaRequest.current?.abort();
+    const request = new AbortController();
+    metaRequest.current = request;
     setFetchingMeta(true);
     try {
       const meta = await apiSend<{ title: string; description: string }>(
         `/api/meta?url=${encodeURIComponent(target)}`,
-        "GET",
+        "GET", undefined, undefined, request.signal,
       );
+      if (request.signal.aborted) return;
       if (meta.title || meta.description) {
-        setDraft((current) => ({
+        setDraft((current) => request.signal.aborted || current.url.trim() !== target ? current : ({
           ...current,
-          name: current.name.trim() ? current.name : meta.title || current.name,
-          description: current.description.trim() ? current.description : meta.description || current.description,
+          name: edited.current.has("name") || current.name.trim() ? current.name : meta.title || current.name,
+          description: edited.current.has("description") || current.description.trim() ? current.description : meta.description || current.description,
         }));
         if (manual) notify("已自动识别网站信息");
       } else if (manual) {
         notify("未识别到页面标题");
       }
     } catch {
-      if (manual) notify("无法获取网站标题", { tone: "error" });
+      if (!request.signal.aborted && manual) notify("无法获取网站标题", { tone: "error" });
     } finally {
-      setFetchingMeta(false);
+      if (!request.signal.aborted) setFetchingMeta(false);
     }
   }
 
   async function save() {
-    const healthCheckUrl = draft.healthCheckUrl.trim();
+    if (saving) return;
+    const healthCheckUrl = draft.healthCheckEnabled ? draft.healthCheckUrl.trim() : initial.healthCheckUrl;
     if (!draft.name.trim()) return setError("名称不能为空");
     if (!isHttpUrl(draft.url.trim())) return setError("地址需要是不带账号密码的 HTTP 或 HTTPS URL");
-    if (healthCheckUrl && !isHttpUrl(healthCheckUrl)) return setError("探测地址需要是 HTTP 或 HTTPS URL");
+    if (draft.healthCheckEnabled && healthCheckUrl && !isHttpUrl(healthCheckUrl)) {
+      healthField.current?.focus();
+      return setError("探测地址需要是 HTTP 或 HTTPS URL");
+    }
     if (draft.iconType === "image" && !isHttpUrl(draft.iconValue.trim())) return setError("图片图标需要是 HTTP 或 HTTPS URL");
     const selection = draft.oidcSelection;
-    const callback = draft.callback.trim() || suggestCallbackUrl(draft.url.trim());
+    const callback = draft.callback.trim() || suggestCallbackUrl(draft.url.trim(), draft.preset);
     if (selection === "new" && !isHttpUrl(callback)) return setError("回调地址需要是 HTTP 或 HTTPS URL");
     const changedClient = selection !== initial.oidcSelection;
     const payload = {
       groupId: draft.groupId,
       name: draft.name.trim(),
+      aliases: draft.aliases.trim(),
       description: draft.description.trim(),
       url: draft.url.trim(),
       iconType: draft.iconType,
@@ -320,8 +328,13 @@ export function AppEditor({
       openInNewTab: draft.openInNewTab,
       ...(options && {
         allowedGroupIds: draft.allowedGroupIds,
-        ...(selection === "new" ? { newOidcClient: { name: draft.name.trim(), redirectUris: [callback] } } :
-          changedClient && selection !== "legacy" ? { oidcClientId: selection || null } : {}),
+        ...(selection === "new" ? {
+          newOidcClient: {
+            name: draft.name.trim(),
+            redirectUris: [callback],
+            tokenEndpointAuthMethod: draft.preset === "proxy" ? "client_secret_basic" : "client_secret_post",
+          },
+        } : changedClient && selection !== "legacy" ? { oidcClientId: selection || null } : {}),
       }),
     };
     setSaving(true);
@@ -329,8 +342,15 @@ export function AppEditor({
     try {
       const saved = app
         ? await apiSend<App>(`/api/apps/${app.id}`, "PATCH", payload)
-        : await apiSend<App>("/api/apps", "POST", payload);
-      await refresh().catch(() => undefined);
+        : await apiSend<App>("/api/apps", "POST", payload, { "Idempotency-Key": createKey });
+      setData((current) => ({
+        ...current, groups: current.groups.map((group) => {
+          const apps = group.apps.filter((item) => item.id !== saved.id);
+          if (group.id === saved.groupId) apps.splice(saved.sortOrder, 0, saved);
+          return { ...group, apps };
+        }),
+      }));
+      refreshAfterWrite();
       const connect = () => router.push(`/oidc?app=${encodeURIComponent(saved.id)}`);
       notify(app ? "项目已更新" : "项目已创建", {
         tone: "success",
@@ -472,6 +492,10 @@ export function AppEditor({
             </div>
           ) : null}
 
+          <Field label="搜索别名（可选）" hint="用空格分隔常用简称或其他读音">
+            <input value={draft.aliases} maxLength={240} onChange={(event) => update("aliases", event.target.value)} />
+          </Field>
+
           <div className="option-stack">
             <label className="option-row">
               <div>
@@ -491,6 +515,7 @@ export function AppEditor({
               <div className="option-sub">
                 <Field label="自定义探测 URL（可选）" hint="留空则直接探测上面的访问地址。">
                   <input
+                    ref={healthField}
                     value={draft.healthCheckUrl}
                     maxLength={2048}
                     inputMode="url"
@@ -517,16 +542,19 @@ export function AppEditor({
                 </select>
               </Field>
               {draft.oidcSelection === "new" ? (
-                <Field label="回调地址" hint="填写业务应用实际使用的回调地址。留空使用下方建议值。">
-                  <input
-                    value={draft.callback}
-                    maxLength={2048}
-                    inputMode="url"
-                    spellCheck={false}
-                    placeholder={suggestCallbackUrl(draft.url.trim()) || "https://app.example.com/api/auth/callback"}
-                    onChange={(event) => update("callback", event.target.value)}
-                  />
-                </Field>
+                <>
+                  <CallbackSelect value={draft.preset} onChange={(value) => update("preset", value)} />
+                  <Field label="回调地址" hint="填写业务应用实际使用的回调地址。留空使用下方建议值。">
+                    <input
+                      value={draft.callback}
+                      maxLength={2048}
+                      inputMode="url"
+                      spellCheck={false}
+                      placeholder={suggestCallbackUrl(draft.url.trim(), draft.preset) || "https://app.example.com/api/auth/callback"}
+                      onChange={(event) => update("callback", event.target.value)}
+                    />
+                  </Field>
+                </>
               ) : null}
               {app?.oidcClientId && draft.oidcSelection === app.oidcClientId ? (
                 <div className="section-actions">

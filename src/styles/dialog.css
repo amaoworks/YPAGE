@@ -53,6 +53,7 @@ dialog.editor-modal-lg {
 }
 
 .modal-head h2 {
+  overflow-wrap: anywhere;
   margin: 0;
   font-size: 17px;
   font-weight: 700;
@@ -72,6 +73,13 @@ dialog.editor-modal-lg {
   flex-direction: column;
   gap: 14px;
 }
+
+.modal-body > * {
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-tab-body[hidden] { display: none; }
 
 .modal-foot {
   display: flex;
@@ -252,6 +260,7 @@ dialog.confirm {
 }
 
 .confirm-body {
+  overflow-wrap: anywhere;
   padding: 20px 22px;
   display: block;
 }

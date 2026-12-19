@@ -42,11 +42,8 @@ function tokenScore(token: string, name: IndexedField, desc: IndexedField, group
   return 0;
 }
 
-export function searchApps(groups: PortalGroup[], query: string): SearchHit[] {
-  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const scored: { hit: SearchHit; score: number; order: number }[] = [];
-  let order = 0;
-
+function buildIndex(groups: PortalGroup[]) {
+  const rows = [];
   for (const group of groups) {
     const groupIdx = indexText(group.name);
     for (const app of group.apps) {
@@ -65,33 +62,41 @@ export function searchApps(groups: PortalGroup[], query: string): SearchHit[] {
         oidcVerifiedAt: app.oidcVerifiedAt,
         openInNewTab: app.openInNewTab,
       };
-      if (tokens.length === 0) {
-        scored.push({ hit, score: 0, order: order++ });
-        continue;
-      }
-      const nameIdx = indexText(app.name);
-      const descIdx = indexText(app.description);
-      const hostLower = host.toLowerCase();
-      let totalScore = 0;
-      let matchedAll = true;
-      for (const token of tokens) {
-        const s = tokenScore(token, nameIdx, descIdx, groupIdx, hostLower);
-        if (s === 0) {
-          matchedAll = false;
-          break;
-        }
-        totalScore += s;
-      }
-      if (matchedAll) {
-        scored.push({ hit, score: totalScore, order: order++ });
-      }
+      rows.push({
+        hit, groupIdx, nameIdx: indexText(app.name),
+        aliases: app.aliases?.toLowerCase() ?? "",
+        descIdx: indexText(app.description), host: host.toLowerCase(),
+      });
     }
   }
+  return rows;
+}
 
-  if (tokens.length > 0) {
-    scored.sort((left, right) => right.score - left.score || left.order - right.order);
+// Portal updates always replace the groups array. Allow obsolete indexes to be collected.
+const indexes = new WeakMap<PortalGroup[], ReturnType<typeof buildIndex>>();
+
+export function searchApps(groups: PortalGroup[], query: string): SearchHit[] {
+  let rows = indexes.get(groups);
+  if (!rows) {
+    rows = buildIndex(groups);
+    indexes.set(groups, rows);
   }
-  return scored.map((entry) => entry.hit);
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return rows.map(({ hit }) => hit);
+  const scored: { hit: SearchHit; score: number }[] = [];
+  for (const { hit, nameIdx, aliases, descIdx, groupIdx, host } of rows) {
+    let score = 0;
+    for (const token of tokens) {
+      const points = Math.max(tokenScore(token, nameIdx, descIdx, groupIdx, host), aliases.includes(token) ? 60 : 0);
+      if (!points) {
+        score = 0;
+        break;
+      }
+      score += points;
+    }
+    if (score) scored.push({ hit, score });
+  }
+  return scored.sort((a, b) => b.score - a.score).map(({ hit }) => hit);
 }
 
 export function stepIndex(current: number, delta: number, length: number): number {

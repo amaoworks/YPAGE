@@ -37,9 +37,17 @@ function publicClient(row: ClientRow): OidcClient {
   };
 }
 
-export function listClients(): OidcClient[] {
+export function summarizeClient({ clientSecret: _secret, ...summary }: OidcClient) {
+  return summary;
+}
+
+export function readClientSecret(clientId: string) {
+  return requireClient(clientId).client_secret;
+}
+
+export function listClients() {
   return (getDb().prepare("SELECT * FROM oidc_clients ORDER BY created_at DESC, client_id").all() as ClientRow[])
-    .map(publicClient);
+    .map((row) => summarizeClient(publicClient(row)));
 }
 
 export function listClientOptions(): ClientOption[] {

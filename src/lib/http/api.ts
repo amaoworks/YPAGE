@@ -98,6 +98,16 @@ export function assertAppConnectionOwner(
   }
 }
 
+export function createRequest(request: Request, subject: string) {
+  const key = request.headers.get("Idempotency-Key");
+  return key === null ? undefined : { key: z.uuid().parse(key), subject };
+}
+
+export function deleteGeneration(request: Request) {
+  const value = new URL(request.url).searchParams.get("generation");
+  return value === null ? undefined : z.coerce.number().int().nonnegative().parse(value);
+}
+
 export async function readJson(request: Request, limit = 64 * 1024): Promise<unknown> {
   const mediaType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (mediaType !== "application/json") {

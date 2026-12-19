@@ -36,26 +36,28 @@ export function formatGroupIcon(icon: string): string {
   return [...trimmed].length <= 4 ? trimmed : "";
 }
 
-export function probeTone(probe: Pick<Probe, "status" | "latencyMs"> | undefined): ProbeTone {
-  if (!probe) return "pending";
+export function probeTone(probe: Pick<Probe, "stale" | "status" | "latencyMs"> | undefined): ProbeTone {
+  if (!probe || probe.stale) return "pending";
   if (probe.status === "offline") return "offline";
   if (probe.status === "degraded" || probe.latencyMs >= slowProbeMs) return "degraded";
   return "online";
 }
 
-export function probeLabel(probe: Pick<Probe, "status" | "httpStatus" | "latencyMs"> | undefined): string {
+export function probeLabel(probe: Pick<Probe, "stale" | "status" | "httpStatus" | "latencyMs"> | undefined): string {
   if (!probe) return "···";
+  if (probe.stale) return "已过期";
   if (probe.status === "offline") return "离线";
   if (probe.status === "degraded" && probe.httpStatus !== null) return `HTTP ${probe.httpStatus}`;
   return `${probe.latencyMs}ms`;
 }
 
-export function probeTitle(probe: Pick<Probe, "status" | "httpStatus" | "latencyMs" | "checkedAt"> | undefined): string {
+export function probeTitle(probe: Pick<Probe, "stale" | "status" | "httpStatus" | "latencyMs" | "checkedAt"> | undefined): string {
   if (!probe) return "等待健康检查结果";
   const parsedTime = new Date(probe.checkedAt);
   const timeSuffix = Number.isNaN(parsedTime.getTime())
     ? ""
     : ` · ${parsedTime.toLocaleTimeString("zh-CN", { hour12: false })}`;
+  if (probe.stale) return `结果已过期，上次探测${timeSuffix}`;
   if (probe.status === "offline") {
     return `服务不可达或超时 · ${probe.latencyMs}ms${timeSuffix}`;
   }
@@ -66,9 +68,16 @@ export function probeTitle(probe: Pick<Probe, "status" | "httpStatus" | "latency
   return `HTTP ${probe.httpStatus ?? 200} · ${probe.latencyMs}ms${slow}${timeSuffix}`;
 }
 
-export function suggestCallbackUrl(appUrl: string): string {
+export const callbackPaths = {
+  custom: "/api/auth/callback",
+  authjs: "/api/auth/callback/ypass",
+  proxy: "/oauth2/callback",
+};
+export type CallbackPreset = keyof typeof callbackPaths;
+
+export function suggestCallbackUrl(appUrl: string, preset: CallbackPreset = "custom"): string {
   if (!isHttpUrl(appUrl)) return "";
-  return `${new URL(appUrl).origin}/api/auth/callback`;
+  return `${new URL(appUrl).origin}${callbackPaths[preset]}`;
 }
 
 export function appSsoLabel(app: { ssoEnabled: boolean; oidcClientId?: string | null; oidcVerifiedAt?: string | null }): string {

@@ -6,7 +6,7 @@ process.env.YPAGE_MANAGED = "true";
 process.env.YPAGE_DB_PATH = ":memory:";
 
 const { initialize, setupInput, addAccount, accountInput, createDirectoryGroup, resetAccountPassword, setAccountGroups } = await import("@/lib/directory");
-const { clientInput, deleteClient, editClient, listClients, registerClient, rotateClientSecret } = await import("@/lib/oidc/clients");
+const { clientInput, deleteClient, editClient, listClients, readClientSecret, registerClient, rotateClientSecret } = await import("@/lib/oidc/clients");
 const { startOidcServer } = await import("@/lib/oidc/provider");
 const { oidcInternalOrigin } = await import("@/lib/oidc/paths");
 const { finishOidc, startOidc } = await import("@/lib/auth/oidc");
@@ -117,7 +117,8 @@ test("built-in OIDC serves live clients, consent, refresh, revocation, and logou
   assert.equal(clientInput.safeParse({ name: "LAN Tool", redirectUris: ["http://192.168.1.50:8080/callback"] }).success, true);
   const client = registerClient(input);
   assert.match(client.clientSecret, /^[a-f0-9]{64}$/);
-  assert.equal(listClients()[0].clientSecret, client.clientSecret);
+  assert.equal("clientSecret" in listClients()[0], false);
+  assert.equal(readClientSecret(client.clientId), client.clientSecret);
   const config = await oidc.discovery(new URL(issuer), client.clientId,
     { client_secret: client.clientSecret, id_token_signed_response_alg: "RS256" },
     oidc.ClientSecretPost(client.clientSecret),
@@ -254,8 +255,8 @@ test("built-in OIDC serves live clients, consent, refresh, revocation, and logou
   }));
   const scopedClient = listClients().find((item) => item.clientId === scopedApp.oidcClientId)!;
   const scopedConfig = await oidc.discovery(new URL(issuer), scopedClient.clientId,
-    { client_secret: scopedClient.clientSecret },
-    oidc.ClientSecretPost(scopedClient.clientSecret), { [oidc.customFetch]: internalFetch },
+    { client_secret: readClientSecret(scopedClient.clientId) },
+    oidc.ClientSecretPost(readClientSecret(scopedClient.clientId)), { [oidc.customFetch]: internalFetch },
   );
   const scopedFlow = await start(scopedConfig, callback, "openid profile offline_access", "consent");
   const denied = new URL(location(await browse(scopedFlow.url)));

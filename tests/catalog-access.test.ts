@@ -8,7 +8,7 @@ process.env.YPAGE_DB_PATH = ":memory:";
 const { catalogSubject, portalAccess } = await import("@/lib/catalog-access");
 const { getDb } = await import("@/lib/db/index");
 const { backupSchema, newApp, newGroup } = await import("@/lib/db/schema");
-const { createApp, createGroup, deleteApp, deleteGroup, exportBackup, importBackup, reorderApps, updateApp } =
+const { createApp, createGroup, deleteApp, deleteGroup, exportBackup, importBackup, previewBackup, reorderApps, updateApp } =
   await import("@/lib/db/store");
 const { accountInput, addAccount, createDirectoryGroup, deleteDirectoryGroup, initialize, setAccountGroups, setCatalogRole, setupInput } =
   await import("@/lib/directory");
@@ -75,7 +75,7 @@ test("catalog roles, app assignments, and account preferences stay independent",
     ...backup,
     apps: backup.apps.map(({ oidcClientId: _id, allowedGroupIds: _groups, ...app }) => app),
   });
-  importBackup("replace", legacy);
+  importBackup("replace", legacy, { token: previewBackup("replace", legacy).token });
   assert.equal(loadPortal(owner).groups[0].apps[1].oidcClientId, clientId);
   assert.equal(clientAllowsAccount(clientId, member.sub), false);
   assert.deepEqual(loadPortal(member).preferences, { pinnedIds: [open.id], defaultGroupId: group.id });

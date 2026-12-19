@@ -98,13 +98,14 @@ export function redirectToLogin(): void {
   window.location.assign(`/api/auth/login?next=${encodeURIComponent(next)}`);
 }
 
-export async function apiSend<T>(path: string, method: string, body?: unknown): Promise<T> {
+export async function apiSend<T>(path: string, method: string, body?: unknown, headers?: Record<string, string>, signal?: AbortSignal): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
       method,
       cache: "no-store",
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      signal,
+      headers: body === undefined ? headers : { "Content-Type": "application/json", ...headers },
       body: body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {

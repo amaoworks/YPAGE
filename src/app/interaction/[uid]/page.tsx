@@ -40,6 +40,7 @@ export default async function InteractionPage({ params, searchParams }: {
       </div>
       <h1>认证请求已过期</h1>
       <p className="hint">请返回原应用，重新发起登录。</p>
+      <a className="inv-btn" href={`${setup.site}/api/auth/login`}>重新登录门户</a>
     </section></main>;
   }
   if (!response.ok) throw new Error("Failed to read the YPASS interaction");

@@ -19,7 +19,7 @@ function settingsDraft(settings: Settings) {
 }
 
 export function SettingsForm() {
-  const { data, refresh, notify } = usePortal();
+  const { data, setData, notify } = usePortal();
   const [draft, setDraft] = useState(() => settingsDraft(data.settings));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -48,7 +48,7 @@ export function SettingsForm() {
     setSaving(true);
     setError("");
     try {
-      await apiSend("/api/settings", "PATCH", {
+      const saved = await apiSend<Settings>("/api/settings", "PATCH", {
         siteTitle: draft.siteTitle.trim(),
         siteSubtitle: draft.siteSubtitle.trim(),
         passBrandName: draft.passBrandName.trim(),
@@ -56,7 +56,8 @@ export function SettingsForm() {
         showHealthStatus: draft.showHealthStatus,
         healthCheckIntervalSec: intervalSec,
       });
-      await refresh();
+      setData((current) => ({ ...current, settings: saved }));
+      setDraft((current) => current === draft ? settingsDraft(saved) : current);
       notify("站点设置已保存", { tone: "success" });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "保存失败");

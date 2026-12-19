@@ -146,11 +146,12 @@ describe("REST API route handlers", () => {
     const snapshot = await (await exportRoute.GET(jsonReq(url, "GET"))).json();
     const json = JSON.stringify(snapshot);
     const exact = json + " ".repeat(maxBackupBytes - Buffer.byteLength(json));
-    const post = (mode: string, body: string) => importRoute.POST(new Request(url + "?mode=" + mode, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body,
+    const post = (mode: string, body: string, token = "") => importRoute.POST(new Request(url + "?mode=" + mode, {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Import-Preview": token }, body,
     }));
     for (const mode of ["replace", "merge"]) {
-      assert.equal((await post(mode, exact)).status, 200);
+      const { token } = await (await post(mode + "&preview=true", exact)).json();
+      assert.equal((await post(mode, exact, token)).status, 200);
       assert.equal((await post(mode, exact + " ")).status, 413);
     }
     assert.equal((await post("invalid", json)).status, 400);
@@ -235,7 +236,7 @@ describe("REST API route handlers", () => {
     assert.equal(importRes.status, 200);
 
     const delGroupRes = await groupItemRoute.DELETE(
-      jsonReq(`http://localhost:3000/api/groups/${createdGroup.id}`, "DELETE"),
+      jsonReq(`http://localhost:3000/api/groups/${createdGroup.id}`, "DELETE", { appIds: [createdApp.id] }),
       { params: Promise.resolve({ id: createdGroup.id }) },
     );
     assert.equal(delGroupRes.status, 204);

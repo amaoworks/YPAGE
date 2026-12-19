@@ -22,7 +22,7 @@ flowchart LR
 
 ## 3. 数据模型（SQLite）
 
-定义于 [src/lib/db/index.ts](../src/lib/db/index.ts)，所有认证与业务数据共用一个 SQLite 文件（WAL 模式、`PRAGMA user_version = 6`）：
+定义于 [src/lib/db/index.ts](../src/lib/db/index.ts)，所有认证与业务数据共用一个 SQLite 文件（WAL 模式、`PRAGMA user_version = 7`）：
 
 | 表 | 关键字段与用途 |
 |---|---|
@@ -78,6 +78,7 @@ flowchart LR
 - 仅初始化管理员（`isDirectoryOwner`）可调用以下接口：
   - `GET /api/oidc/clients`、`POST /api/oidc/clients`
   - `PUT /api/oidc/clients/[id]`、`DELETE /api/oidc/clients/[id]`
+  - `GET /api/oidc/clients/[id]/secret`（管理员主动查看或复制时读取单个密钥，其他客户端管理响应不含密钥）
   - `POST /api/oidc/clients/[id]/secret`（轮换密钥）
 - [src/lib/oidc/clients.ts](../src/lib/oidc/clients.ts) 负责校验回调地址（支持 HTTP 与 HTTPS，含局域网与 Tailscale 服务，禁止片段、凭据、空格与反斜杠），生成 `app_<24位hex>` 与 32 字节随机密钥；轮换密钥、删除客户端或关闭 `skipConsent` 时立即撤销该客户端的全部 `oidc_payloads`。
 - `/oidc` 页面（[oidc-view.tsx](../src/components/oidc-view.tsx)）支持从已有导航应用预填名称和回调路径；管理员可随时在列表中查看和复制接入凭据与环境变量模板。

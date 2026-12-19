@@ -41,6 +41,7 @@ export type PortalPreferences = {
 
 export type PortalData = {
   user: PortalUser;
+  generation: number;
   settings: Settings;
   groups: PortalGroup[];
   oidc: PublicOidc;
@@ -50,6 +51,7 @@ export type PortalData = {
 };
 
 export type Probe = {
+  stale?: boolean;
   appId: string;
   status: "online" | "degraded" | "offline";
   httpStatus: number | null;
@@ -77,6 +79,8 @@ export type OidcClient = {
   verifiedAt: string | null;
   allowedGroupIds: string[] | null;
 };
+
+export type ClientSummary = Omit<OidcClient, "clientSecret">;
 
 export type ClientOption = Pick<OidcClient, "clientId" | "name" | "allowedGroupIds"> & { appId: string | null };
 

@@ -74,6 +74,17 @@ describe("pinyin and ranked search", () => {
     },
   ];
 
+  it("matches phrases, polyphones, aliases and mixed queries", () => {
+    const names = ["银行", "音乐", "重庆", "小红书", "应用中心", "文档管理"];
+    const apps = names.map((name, i) => makeApp({ name, id: String(i), aliases: i === 2 ? "山城 cqcity" : "" }));
+    const catalog = [{ ...groups[0], apps }];
+    for (const [i, query] of ["yinhang", "yinyue", "chongqing", "xiaohongshu", "yingyongzhongxin", "wdgl"].entries()) {
+      assert.equal(searchApps(catalog, query)[0]?.name, names[i]);
+    }
+    assert.equal(searchApps(catalog, "yh")[0]?.name, "银行");
+    assert.equal(searchApps(catalog, "cqcity 山城")[0]?.name, "重庆");
+  });
+
   it("matches full pinyin, pinyin initials, and multi-token queries", () => {
     assert.equal(searchApps(groups, "zhishiku")[0]?.name, "个人知识库");
     assert.equal(searchApps(groups, "grzsk")[0]?.name, "个人知识库");

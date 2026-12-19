@@ -177,12 +177,23 @@ export function getDb(): DatabaseSync {
         seed(db);
       } else if (version === 4) {
         migrateDirectoryGroups(db);
-      } else if (version !== 5 && version !== 6) {
-        throw new Error("This version of YPAGE requires a fresh database");
+      } else if (version !== 5 && version !== 6 && version !== 7) {
+        throw new Error("Unsupported SQLite user_version. Use an empty database or version 4–7.");
       }
       if (version < 6) {
         db.exec(portalAccessSchema);
-        db.exec("PRAGMA user_version = 6");
+      }
+      if (version < 7) {
+        db.exec(`
+          ALTER TABLE apps ADD COLUMN aliases TEXT NOT NULL DEFAULT '';
+          CREATE TABLE catalog_version (generation INTEGER NOT NULL) STRICT;
+          INSERT INTO catalog_version VALUES (0);
+          CREATE TABLE catalog_creates (
+            key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, record_id TEXT NOT NULL, expires INTEGER NOT NULL
+          ) STRICT;
+          CREATE INDEX catalog_creates_expiry ON catalog_creates (expires);
+          PRAGMA user_version = 7;
+        `);
       }
     });
     connection.ypageDb = db;

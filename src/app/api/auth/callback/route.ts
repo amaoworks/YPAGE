@@ -6,15 +6,13 @@ import { finishOidc, safeNext } from "@/lib/auth/oidc";
 import {
   authCookieOptions, issueAuthToken, makeSessionUser, sessionCookie, sessionMaxAge, verifyAuthToken,
 } from "@/lib/auth/session";
-import { ApiError, api } from "@/lib/http/api";
+import { loginError } from "@/lib/auth/login-error";
+import { api } from "@/lib/http/api";
 
 const flowSchema = z.object({ state: z.string(), nonce: z.string(), verifier: z.string(), next: z.string() });
 
-function clearFlowError(cookieName: string, status: number, code: string, message: string): NextResponse {
-  const response = NextResponse.json(
-    { error: { code, message } },
-    { status, headers: { "Cache-Control": "private, no-store" } },
-  );
+function clearFlowError(request: Request, cookieName: string, status: number, code: string, message: string, next?: string) {
+  const response = loginError(request, status, code, message, next);
   response.cookies.set(cookieName, "", { ...authCookieOptions(), maxAge: 0 });
   return response;
 }
@@ -25,20 +23,20 @@ export const GET = api(async (request) => {
   const url = new URL(request.url);
   const state = url.searchParams.get("state");
   if (!state || !/^[A-Za-z0-9_-]{32,128}$/.test(state)) {
-    throw new ApiError(400, "invalid_oidc_state", "登录状态无效，请重新登录");
+    return loginError(request, 400, "invalid_oidc_state", "登录状态无效，请重新登录");
   }
 
   const jar = await cookies();
   const name = `ypage_oidc_${state}`;
   const pending = jar.get(name)?.value;
-  if (!pending) throw new ApiError(400, "invalid_oidc_state", "登录请求已过期，请重新登录");
+  if (!pending) return loginError(request, 400, "invalid_oidc_state", "登录请求已过期，请重新登录");
 
   const flow = flowSchema.safeParse(await verifyAuthToken("oidc-flow", pending));
   if (!flow.success || flow.data.state !== state) {
-    return clearFlowError(name, 400, "invalid_oidc_state", "登录状态无效，请重新登录");
+    return clearFlowError(request, name, 400, "invalid_oidc_state", "登录状态无效，请重新登录");
   }
   if (url.searchParams.has("error") || !url.searchParams.get("code")) {
-    return clearFlowError(name, 400, "oidc_login_failed", "YPASS 未授权此次登录");
+    return clearFlowError(request, name, 400, "oidc_login_failed", url.searchParams.get("error") === "access_denied" ? "登录已取消或未获授权。" : "认证服务未完成授权。", flow.data.next);
   }
 
   try {
@@ -52,6 +50,6 @@ export const GET = api(async (request) => {
     return response;
   } catch (error) {
     console.error("YPAGE OIDC callback failed", { name: error instanceof Error ? error.name : "unknown" });
-    return clearFlowError(name, 400, "oidc_login_failed", "无法验证 YPASS 登录结果");
+    return clearFlowError(request, name, 400, "oidc_login_failed", "无法验证登录结果，请重新登录。", flow.data.next);
   }
 });

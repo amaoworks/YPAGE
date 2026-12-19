@@ -1,6 +1,6 @@
 {
   "name": "ypage",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.17.0",
@@ -12,6 +12,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
+    "test:browser": "node tests/browser.mjs",
     "test": "node --import ./scripts/ts-alias.mjs --test tests/*.test.ts"
   },
   "dependencies": {
@@ -21,6 +22,7 @@
     "oidc-provider": "9.15.1",
     "openid-client": "6.9.1",
     "parse5": "8.0.0",
+    "pinyin-pro": "3.29.5",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zod": "4.6.7"
@@ -30,6 +32,7 @@
     "@types/oidc-provider": "9.15.0",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "playwright": "1.66.0",
     "typescript": "5.9.3"
   }
 }

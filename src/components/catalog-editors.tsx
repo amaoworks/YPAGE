@@ -5,7 +5,7 @@ import {
   type Dispatch, type ReactNode, type SetStateAction,
 } from "react";
 import type { App } from "@/lib/db/schema";
-import { apiSend } from "@/lib/client/api";
+import { apiSend, RequestError } from "@/lib/client/api";
 import type { PortalGroup } from "@/lib/portal-types";
 import { ConfirmDialog, type ConfirmState } from "@/components/admin/confirm-dialog";
 import { AppEditor, GroupEditor } from "@/components/editors";
@@ -48,7 +48,7 @@ export function CatalogEditorProvider({ children, setPendingRemovals, commitRemo
   setPendingRemovals: Dispatch<SetStateAction<CatalogRemoval[]>>;
   commitRemoval: (remove: CatalogRemoval) => void;
 }) {
-  const { data, refresh, notify } = usePortal();
+  const { data, refresh, refreshAfterWrite, notify } = usePortal();
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const pendingDeletes = useRef<Map<string, PendingDelete>>(new Map());
@@ -71,6 +71,7 @@ export function CatalogEditorProvider({ children, setPendingRemovals, commitRemo
   const scheduleUndoDelete = useCallback(
     (key: string, endpoint: string, label: string, removeFromGroups: CatalogRemoval) => {
       if (pendingDeletes.current.has(key)) return;
+      endpoint += (endpoint.includes("?") ? "&" : "?") + "generation=" + data.generation;
       setPendingRemovals((current) => [...current, removeFromGroups]);
       const unhide = () => setPendingRemovals((current) => current.filter((remove) => remove !== removeFromGroups));
       const timer = window.setTimeout(async () => {
@@ -101,11 +102,11 @@ export function CatalogEditorProvider({ children, setPendingRemovals, commitRemo
         },
       });
     },
-    [commitRemoval, notify, refresh, setPendingRemovals],
+    [data.generation, commitRemoval, notify, refresh, setPendingRemovals],
   );
 
   const deleteGroup = useCallback(
-    (group: PortalGroup) => {
+    function confirmGroup(group: PortalGroup) {
       setEditor(null);
       if (group.apps.length === 0) {
         scheduleUndoDelete(`group:${group.id}`, `/api/groups/${group.id}?onlyIfEmpty=true`, group.name, (groups) =>
@@ -115,17 +116,30 @@ export function CatalogEditorProvider({ children, setPendingRemovals, commitRemo
       }
       setConfirm({
         title: "删除分组",
-        body: `删除「${group.name}」会同时删除其中 ${group.apps.length} 个项目。`,
+        body: `删除「${group.name}」会同时删除其中 ${group.apps.length} 个项目。${group.apps.map((app) => app.name).join("、")}`,
         label: "删除分组",
         danger: true,
         run: async () => {
-          await apiSend(`/api/groups/${group.id}`, "DELETE");
-          await refresh();
+          try {
+            await apiSend(`/api/groups/${group.id}?generation=${data.generation}`, "DELETE", {
+              appIds: group.apps.map((app) => app.id),
+            });
+          } catch (error) {
+            if (error instanceof RequestError && error.status === 409) {
+              setConfirm(null);
+              const latest = await refresh();
+              const updated = latest.groups.find((item) => item.id === group.id);
+              if (error.code === "members_changed" && updated?.apps.length) confirmGroup(updated);
+            }
+            throw error;
+          }
+          commitRemoval((groups) => groups.filter((item) => item.id !== group.id));
+          refreshAfterWrite();
           notify("分组已删除");
         },
       });
     },
-    [notify, refresh, scheduleUndoDelete],
+    [data.generation, commitRemoval, notify, refresh, refreshAfterWrite, scheduleUndoDelete],
   );
 
   const deleteApp = useCallback(

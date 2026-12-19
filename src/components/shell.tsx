@@ -14,14 +14,15 @@ import { Cable, ChevronDown, LayoutGrid, Menu, Search, Settings2, X } from "luci
 import { apiSend } from "@/lib/client/api";
 import type { PortalData, PortalPreferences, Probe, StatusPayload, StatusPhase } from "@/lib/portal-types";
 import type { PreferenceInput } from "@/lib/preferences";
-import { searchApps, stepIndex, type SearchHit } from "@/lib/search";
-import { appSsoLabel, displayName } from "@/lib/view";
-import { AppIcon } from "@/components/app-icon";
-import { CatalogEditorProvider, useCatalogEditor, type CatalogRemoval } from "@/components/catalog-editors";
+import dynamic from "next/dynamic";
+import { clearUsageHistory, recordUsage, readUsageMap, type UsageMap } from "@/lib/client/usage";
+import { displayName } from "@/lib/view";
+import { CatalogEditorProvider, type CatalogRemoval } from "@/components/catalog-editors";
 import { PortalContext, usePortal, type NotifyOptions } from "@/components/portal-context";
 import { PreferencesDialog } from "@/components/preferences-dialog";
-import { Modal } from "@/components/ui/modal";
 import { ThemeToggle, type ThemeMode } from "@/components/theme-toggle";
+
+const CommandPalette = dynamic(() => import("./command-palette"), { ssr: false });
 
 export type { NotifyOptions };
 export { usePortal };
@@ -70,6 +71,22 @@ export function Shell({
     const groups = pendingRemovals.reduce((visible, remove) => remove(visible), catalog.groups);
     return { ...catalog, groups };
   }, [catalog, pendingRemovals]);
+  const subject = data.user.sub;
+  const [usage, setUsage] = useState<UsageMap>({});
+  const visits = useRef<UsageMap>({});
+  useEffect(() => {
+    visits.current = readUsageMap(subject);
+    setUsage(visits.current);
+  }, [subject]);
+  const trackVisit = useCallback((appId: string) => {
+    visits.current = recordUsage(subject, visits.current, appId);
+    setUsage(visits.current);
+  }, [subject]);
+  const clearVisits = useCallback(() => {
+    clearUsageHistory(subject);
+    visits.current = {};
+    setUsage(visits.current);
+  }, [subject]);
   const catalogRevision = useRef(0);
   const preferenceSaves = useRef<Promise<void>>(Promise.resolve());
   const [statuses, setStatuses] = useState<Map<string, Probe>>(() => new Map());
@@ -141,7 +158,15 @@ export function Shell({
       next = await apiSend<PortalData>("/api/dashboard", "GET");
     } while (revision !== catalogRevision.current);
     setData(next);
+    return next;
   }, []);
+
+  const refreshAfterWrite = useCallback(function retry() {
+    catalogRevision.current += 1;
+    void refresh().catch(() => notify("已保存，刷新失败", {
+      tone: "error", duration: 10000, action: { label: "重试刷新", onClick: retry },
+    }));
+  }, [notify, refresh]);
 
   const savePreferences = useCallback((input: PreferenceInput) => {
     const save = preferenceSaves.current.then(async () => {
@@ -153,9 +178,15 @@ export function Shell({
     return save;
   }, []);
 
+  const probeRequest = useRef<AbortController | null>(null);
   const refreshStatus = useCallback(async (force = false) => {
+    if (probeRequest.current) return;
+    const request = new AbortController();
+    probeRequest.current = request;
+    const timeout = window.setTimeout(() => request.abort(), 30000);
     try {
-      const payload = await apiSend<StatusPayload>(`/api/status${force ? "?force=true" : ""}`, "GET");
+      const payload = await apiSend<StatusPayload>(`/api/status${force ? "?force=true" : ""}`, "GET", undefined, undefined, request.signal);
+      if (probeRequest.current !== request) return;
       if (!payload.enabled) {
         setStatuses(new Map());
         setStatusPhase("off");
@@ -164,8 +195,13 @@ export function Shell({
       setStatuses(new Map(payload.statuses.map((item) => [item.appId, item])));
       setStatusPhase("ready");
     } catch (error) {
+      if (probeRequest.current !== request) return;
+      setStatuses((previous) => new Map([...previous].map(([id, probe]) => [id, { ...probe, stale: true }])));
       setStatusPhase("error");
       if (force) notify(error instanceof Error ? error.message : "状态刷新失败", { tone: "error" });
+    } finally {
+      window.clearTimeout(timeout);
+      if (probeRequest.current === request) probeRequest.current = null;
     }
   }, [notify]);
 
@@ -185,6 +221,8 @@ export function Shell({
       setStatusPhase("off");
       return;
     }
+    setStatuses(new Map());
+    setStatusPhase("loading");
     let stopped = false;
     const tick = () => {
       if (!stopped && !document.hidden) void refreshStatus(false);
@@ -194,6 +232,8 @@ export function Shell({
     document.addEventListener("visibilitychange", tick);
     return () => {
       stopped = true;
+      probeRequest.current?.abort();
+      probeRequest.current = null;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
     };
@@ -203,7 +243,7 @@ export function Shell({
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setSearchOpen((open) => !open);
+        if (!document.querySelector("dialog[open]:not(.command)")) setSearchOpen((open) => !open);
         return;
       }
       if (
@@ -275,8 +315,8 @@ export function Shell({
   }
 
   const value = useMemo(
-    () => ({ data, setData, refresh, savePreferences, statuses, statusPhase, refreshStatus, notify, openSearch: () => setSearchOpen(true) }),
-    [data, refresh, savePreferences, statuses, statusPhase, refreshStatus, notify],
+    () => ({ data, usage, trackVisit, clearVisits, setData, refresh, refreshAfterWrite, hasPendingRemovals: pendingRemovals.length > 0, savePreferences, statuses, statusPhase, refreshStatus, notify, openSearch: () => setSearchOpen(true) }),
+    [data, usage, trackVisit, clearVisits, refresh, refreshAfterWrite, pendingRemovals, savePreferences, statuses, statusPhase, refreshStatus, notify],
   );
 
   const navItems = nav.filter((item) => item.href !== "/admin" || data.access.canEditCatalog);
@@ -416,137 +456,5 @@ export function Shell({
       </div>
       </CatalogEditorProvider>
     </PortalContext.Provider>
-  );
-}
-
-function CommandPalette({ groups, onClose }: { groups: PortalData["groups"]; onClose: () => void }) {
-  const { openGroupEditor, openAppEditor } = useCatalogEditor();
-  const { data } = usePortal();
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const totalApps = useMemo(() => groups.reduce((sum, group) => sum + group.apps.length, 0), [groups]);
-  const hits = useMemo(() => searchApps(groups, query), [groups, query]);
-  const index = hits.length === 0 ? 0 : Math.min(selected, hits.length - 1);
-
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    document.getElementById(`hit-${hits[index]?.appId}`)?.scrollIntoView({ block: "nearest" });
-  }, [hits, index]);
-
-  function choose(hit: SearchHit) {
-    window.dispatchEvent(new CustomEvent("ypage:visit", { detail: { appId: hit.appId } }));
-    openTarget(hit.url, hit.openInNewTab);
-    onClose();
-  }
-
-  return (
-    <Modal onClose={onClose} className="command" labelledBy="command-title">
-      <h2 id="command-title" className="sr-only">搜索项目</h2>
-      <div className="command-search">
-        <Search size={19} aria-hidden="true" />
-        <input
-          ref={inputRef}
-          aria-labelledby="command-title"
-          role="combobox"
-          aria-expanded="true"
-          aria-controls="search-list"
-          aria-autocomplete="list"
-          aria-activedescendant={hits[index] ? `hit-${hits[index].appId}` : undefined}
-          placeholder="搜索项目名称、拼音、描述或域名…"
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setSelected(0);
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (event.key === "ArrowDown") {
-              event.preventDefault();
-              setSelected(stepIndex(index, 1, hits.length));
-            } else if (event.key === "ArrowUp") {
-              event.preventDefault();
-              setSelected(stepIndex(index, -1, hits.length));
-            } else if (event.key === "Enter" && hits[index]) {
-              event.preventDefault();
-              choose(hits[index]);
-            }
-          }}
-        />
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭搜索">
-          <X size={16} aria-hidden="true" />
-        </button>
-      </div>
-      <div className="command-list" id="search-list" role="listbox">
-        {hits.length === 0 ? (
-          <div className="command-empty">
-            {totalApps === 0 ? (
-              <>
-                <span>还没有项目</span>
-                {data.access.canEditCatalog ? (
-                  <button
-                    type="button"
-                    className="inv-btn"
-                    onClick={() => {
-                      onClose();
-                      if (groups.length === 0) openGroupEditor(null);
-                      else openAppEditor({ app: null, groupId: groups[0].id });
-                    }}
-                  >
-                    {groups.length === 0 ? "新建分组" : "添加项目"}
-                  </button>
-                ) : null}
-              </>
-            ) : (
-              "没有匹配"
-            )}
-          </div>
-        ) : null}
-        {hits.map((hit, hitIndex) => (
-          <button
-            key={hit.appId}
-            id={`hit-${hit.appId}`}
-            type="button"
-            role="option"
-            aria-selected={hitIndex === index}
-            className="command-row"
-            onMouseEnter={() => setSelected(hitIndex)}
-            onClick={(event) => {
-              if ((event.target as HTMLElement).closest("[data-sso]")) return;
-              choose(hit);
-            }}
-          >
-            <span className="command-primary">
-              <AppIcon app={hit} size={19} />
-              <span className="command-name">{hit.name}</span>
-              <span className="command-group">{hit.groupName}</span>
-            </span>
-            <span className="command-meta">
-              {hit.ssoEnabled ? (
-                <span
-                  className="badge-pass"
-                  data-sso="true"
-                  title="查看接入说明"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    window.location.assign(`/oidc?app=${encodeURIComponent(hit.appId)}`);
-                  }}
-                >
-                  {appSsoLabel(hit)}
-                </span>
-              ) : null}
-              <span className="command-host">{hit.host}</span>
-            </span>
-          </button>
-        ))}
-      </div>
-      <div className="command-foot">
-        <span>↑↓ 选择 · 回车打开 · Esc 关闭</span>
-        <span>{hits.length}/{totalApps}</span>
-      </div>
-    </Modal>
   );
 }

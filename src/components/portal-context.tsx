@@ -2,6 +2,7 @@
 
 import { createContext, useContext, type Dispatch, type SetStateAction } from "react";
 import type { PortalData, Probe, StatusPhase } from "@/lib/portal-types";
+import type { UsageMap } from "@/lib/client/usage";
 import type { PreferenceInput } from "@/lib/preferences";
 
 export type NotifyOptions = {
@@ -13,12 +14,17 @@ export type NotifyOptions = {
 export type PortalContextValue = {
   data: PortalData;
   setData: Dispatch<SetStateAction<PortalData>>;
-  refresh: () => Promise<void>;
+  refresh: () => Promise<PortalData>;
+  refreshAfterWrite: () => void;
+  hasPendingRemovals: boolean;
   savePreferences: (input: PreferenceInput) => Promise<void>;
   statuses: Map<string, Probe>;
   statusPhase: StatusPhase;
   refreshStatus: (force?: boolean) => Promise<void>;
   notify: (message: string, options?: NotifyOptions) => void;
+  usage: UsageMap;
+  trackVisit: (appId: string) => void;
+  clearVisits: () => void;
   openSearch: () => void;
 };
 

@@ -27,6 +27,7 @@ const groupFields = z.strictObject({
 
 const appFields = z.strictObject({
   groupId: recordId,
+  aliases: z.string().trim().max(240).optional(),
   name: label,
   description,
   url: webUrl,

@@ -33,6 +33,7 @@ test("upgrades existing groups and keeps claims in sync with directory changes",
 
     const db = getDb();
     try {
+      assert.equal(db.prepare("PRAGMA user_version").get()?.user_version, 7);
       const directory = getDirectory("owner");
       assert.equal(directory.groups.length, 1);
       const [legacy] = directory.groups;

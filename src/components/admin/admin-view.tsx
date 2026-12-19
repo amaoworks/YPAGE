@@ -191,8 +191,8 @@ export function AdminView({
           </div>
         ) : null}
 
-        {activeTab === "settings" && canManageSite ? (
-          <div className="admin-tab-body" role="tabpanel" aria-labelledby="admin-tab-settings">
+        {canManageSite ? (
+          <div hidden={activeTab !== "settings"} className="admin-tab-body" role="tabpanel" aria-labelledby="admin-tab-settings">
             <SettingsForm />
           </div>
         ) : null}
@@ -205,7 +205,7 @@ export function AdminView({
 
         {activeTab === "backup" && canManageSite ? (
           <div className="admin-tab-body" role="tabpanel" aria-labelledby="admin-tab-backup">
-            <BackupPanel onRequestConfirm={setConfirm} />
+            <BackupPanel />
           </div>
         ) : null}
       </div>

@@ -1,73 +1,99 @@
-# 自开发项目接入 YPASS
+# 业务应用接入 YPASS
 
-无论你的自开发项目部署在哪个主域名下（例如 `app.domain-c.com`），只需 2 步即可实现「使用 YPASS 登录」以及从 YPAGE 主页点击免密直达。初始化管理员可以在 `/oidc` 注册客户端并复制凭据。
+## 注册并核对回调
 
----
+用初始化管理员账号打开「接入」→「注册客户端」，选择已有项目或独立注册。也可在项目编辑窗口选择「新建并绑定客户端」。选择「接入框架」后核对完整回调，按回车或「添加」登记多个地址。建议值基于应用源地址，子路径部署、自定义 basePath 和反向代理可能改变实际路径。协议、域名、端口、路径、查询参数和尾斜杠必须与业务应用发送的 `redirect_uri` 完全一致。推荐使用 HTTPS。
 
-## 注册客户端
+| 接入方式 | 应用地址为 `https://app.example.org` 时的常用回调 | 令牌端点验证方式 |
+| --- | --- | --- |
+| Auth.js / NextAuth v5，提供方 ID 为 `ypass` | `https://app.example.org/api/auth/callback/ypass` | 示例用 `client_secret_post` |
+| oauth2-proxy | `https://app.example.org/oauth2/callback` | `client_secret_basic` |
+| 通用或自定义 | `https://app.example.org/api/auth/callback` | 按实际客户端配置 |
 
-用初始化管理员账号打开 `/oidc`，填写应用名称和实际回调地址。回调地址逐行填写（支持 HTTPS 以及局域网 / Tailscale 的 HTTP 地址），登录请求中的地址必须与登记值完全一致。注册后立即生效，管理员可随时在列表中点击「查看凭据」复制配置。
+在「已注册客户端」点击「接入配置」。默认不显示密钥。需要时点「显示密钥」或「复制含密钥的配置」，仅存入业务应用服务端的密钥管理系统或受保护的环境文件。隐藏密钥不会清除剪贴板。轮换密钥或删除客户端会撤销该客户端的授权和令牌。
 
-已有 YPASS 登录会话的用户可以直接进入授权确认。受信任的应用可在客户端设置中开启「跳过授权确认」。轮换密钥或删除客户端会撤销该客户端的授权、访问令牌和刷新令牌。
+## 登录流程
 
-## 配置业务应用
+从 `<issuer>/.well-known/openid-configuration` 获取端点，核对返回的 Issuer。使用授权码流程和 PKCE S256，按请求保存并验证 state、nonce 与 verifier。默认请求 `openid profile email groups`，用户可能没有邮箱。用 Issuer 和 sub 标识账号。需刷新令牌时再申请 `offline_access` 并带上 `prompt=consent`。如需登出回跳，先登记登出后跳转地址，再使用 Discovery 中的 `end_session_endpoint`。
 
-在业务应用的服务端填入 `/oidc` 提供的 Issuer、Client ID、Client Secret 和 Scope。Discovery 为 `<issuer>/.well-known/openid-configuration`。
+已有 YPASS 会话时可以直接进入授权确认。受信任的应用可选择「跳过授权确认」。绑定卡片完成首次换令牌后，刷新目录可见「SSO 已验证」。应用仍需校验令牌和处理自己的会话。下面的框架片段只展示服务发现或注册部分。
 
-- 推荐使用 Authorization Code + PKCE `S256`（也兼容仅使用 `client_secret` 的服务端应用），并生成验证 `state` 与 `nonce`。
-- 默认客户端认证方式为 `client_secret_post`，可在客户端设置切换为 `client_secret_basic`。
-- 默认 Scope 为 `openid profile email groups`。需要刷新令牌时，再申请 `offline_access` 并带上 `prompt=consent`。
-- 如需退出时回到业务应用，先登记登出后跳转地址，再向 Discovery 中的 `end_session_endpoint` 发起标准 OIDC 登出。
+### Node.js ESM 和 openid-client v6
 
-### 常见技术栈快速示例
+安装 `openid-client@6`。在服务端设置环境变量后，使用 Node.js 24 运行以下 `.mjs` 文件。完整门户流程见 [oidc.ts](../src/lib/auth/oidc.ts)。
 
-#### 1. Next.js / Node.js (`openid-client` v6)
-参考本仓库 `src/lib/auth/oidc.ts`：
-```ts
+```js
 import * as client from "openid-client";
 
+const { OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET } = process.env;
+if (!OIDC_ISSUER || !OIDC_CLIENT_ID || !OIDC_CLIENT_SECRET) {
+  throw new Error("请先配置 OIDC 环境变量");
+}
 const config = await client.discovery(
-  new URL(process.env.OIDC_ISSUER!),
-  process.env.OIDC_CLIENT_ID!,
-  process.env.OIDC_CLIENT_SECRET!,
-  client.ClientSecretPost(process.env.OIDC_CLIENT_SECRET!)
+  new URL(OIDC_ISSUER),
+  OIDC_CLIENT_ID,
+  { client_secret: OIDC_CLIENT_SECRET },
+  client.ClientSecretPost(OIDC_CLIENT_SECRET),
 );
+console.log(config.serverMetadata().issuer);
 ```
 
-#### 2. Auth.js / NextAuth v5
-```ts
+使用 Basic 时把 `ClientSecretPost` 改为 `ClientSecretBasic`。
+
+### Auth.js / NextAuth v5
+
+将以下对象加入 `providers` 数组。若修改 `id`，请同步更改回调最后一个路径段。
+
+```js
 {
-  id: "ypage-pass",
+  id: "ypass",
   name: "YPASS",
   type: "oidc",
   issuer: process.env.OIDC_ISSUER,
   clientId: process.env.OIDC_CLIENT_ID,
   clientSecret: process.env.OIDC_CLIENT_SECRET,
+  authorization: { params: { scope: "openid profile email groups" } },
   client: { token_endpoint_auth_method: "client_secret_post" },
 }
 ```
 
-#### 3. Python (FastAPI + Authlib)
+### FastAPI 和 Authlib
+
 ```python
+import os
+from authlib.integrations.starlette_client import OAuth
+
+oauth = OAuth()
 oauth.register(
-    name="ypage_pass",
-    server_metadata_url=f"{OIDC_ISSUER}/.well-known/openid-configuration",
-    client_id=OIDC_CLIENT_ID,
-    client_secret=OIDC_CLIENT_SECRET,
+    name="ypass",
+    server_metadata_url=os.environ["OIDC_ISSUER"] + "/.well-known/openid-configuration",
+    client_id=os.environ["OIDC_CLIENT_ID"],
+    client_secret=os.environ["OIDC_CLIENT_SECRET"],
     client_kwargs={
         "scope": "openid profile email groups",
         "token_endpoint_auth_method": "client_secret_post",
+        "code_challenge_method": "S256",
     },
 )
 ```
 
-#### 4. 没有登录功能的静态/老旧小工具（Nginx + `oauth2-proxy`）
-无需修改应用代码即可通过 `oauth2-proxy` 接入 YPASS。注册客户端时选择 `client_secret_basic`（推荐同时开启 PKCE）：
-- `--provider=oidc`
-- `--oidc-issuer-url=https://pass.domain-a.com`
-- `--client-id=<clientId>`
-- `--client-secret=<clientSecret>`
-- `--redirect-url=https://tool.domain-d.com/oauth2/callback`
-- `--code-challenge-method=S256`
+### oauth2-proxy
 
-首次确认授权后，oauth2-proxy 客户端同样可复用 YPASS 的登录会话。
+先在服务端设置 `OIDC_ISSUER`、`OIDC_CLIENT_ID`、`OIDC_CLIENT_SECRET`。另用 `openssl rand -base64 32` 生成独立 Cookie 密钥并持久保存为 `OAUTH2_PROXY_COOKIE_SECRET`，各实例共用。下例需按环境替换域名与上游地址，让反代将受保护的入口交给代理，并限制直接访问上游。
+
+```sh
+export OAUTH2_PROXY_CLIENT_SECRET="${OIDC_CLIENT_SECRET:?}"
+: "${OAUTH2_PROXY_COOKIE_SECRET:?}"
+export OAUTH2_PROXY_COOKIE_SECRET
+oauth2-proxy \
+  --provider=oidc \
+  --oidc-issuer-url="${OIDC_ISSUER:?}" \
+  --client-id="${OIDC_CLIENT_ID:?}" \
+  --redirect-url=https://app.example.org/oauth2/callback \
+  --scope="openid profile email groups" \
+  --email-domain=example.org \
+  --upstream=http://127.0.0.1:8080/ \
+  --code-challenge-method=S256
+```
+
+YPASS 账号邮箱由管理员填写，可为空，当前不签发 `email_verified`。部署前核对账号邮箱归属和所用代理版本的校验要求。若要求显式验证声明，此配置可能拒绝登录。请使用满足该要求的身份源，并在业务应用端校验访问权限。

@@ -21,7 +21,7 @@ import {
   deleteGroup,
   exportBackup,
   getSettings,
-  importBackup,
+  importBackup, previewBackup,
   listApps,
   listGroups,
   reorderApps,
@@ -218,11 +218,12 @@ describe("SQLite store CRUD, reordering, and backup", () => {
     assert.equal(merged.mode, "merge");
     assert.equal(listApps().some((item) => item.id === appA.id), true);
 
-    const replaced = importBackup("replace", {
+    const subset = {
       ...snapshot,
       groups: [g2],
       apps: [appA],
-    });
+    };
+    const replaced = importBackup("replace", subset, { token: previewBackup("replace", subset).token });
     assert.equal(replaced.groups, 1);
     assert.equal(replaced.apps, 1);
     assert.equal(listGroups().length, 1);

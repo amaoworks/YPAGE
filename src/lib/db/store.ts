@@ -1,10 +1,11 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { SQLOutputValue } from "node:sqlite";
 import type { z } from "zod";
+import type { ImportMode, ImportPreview } from "@/lib/backup";
 import { allowsGroupMember } from "@/lib/catalog-access";
 import { ApiError } from "@/lib/http/api";
 import type { ClientInput } from "@/lib/oidc/client-input";
-import { registerClient } from "@/lib/oidc/clients";
+import { listClientOptions, registerClient } from "@/lib/oidc/clients";
 import { insertionIndex } from "@/lib/order";
 import { getDb, transaction } from "./index";
 import {
@@ -16,7 +17,7 @@ const groupColumns = `
   id, name, description, icon, sort_order AS sortOrder, created_at AS createdAt, updated_at AS updatedAt
 `;
 const appColumns = `
-  id, group_id AS groupId, name, description, url, icon_type AS iconType, icon_value AS iconValue,
+  id, group_id AS groupId, name, aliases, description, url, icon_type AS iconType, icon_value AS iconValue,
   sso_enabled AS ssoEnabled, health_check_enabled AS healthCheckEnabled, health_check_url AS healthCheckUrl,
   open_in_new_tab AS openInNewTab, sort_order AS sortOrder, created_at AS createdAt, updated_at AS updatedAt,
   oidc_client_id AS oidcClientId, allowed_group_ids AS allowedGroupIds,
@@ -99,18 +100,18 @@ function writeGroup(group: Group): void {
 function writeApp(app: App): void {
   getDb().prepare(`
     INSERT INTO apps (
-      id, group_id, name, description, url, icon_type, icon_value, sso_enabled, health_check_enabled,
+      id, group_id, name, aliases, description, url, icon_type, icon_value, sso_enabled, health_check_enabled,
       health_check_url, open_in_new_tab, sort_order, created_at, updated_at, oidc_client_id, allowed_group_ids
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
-      group_id = excluded.group_id, name = excluded.name, description = excluded.description,
+      group_id = excluded.group_id, name = excluded.name, aliases = excluded.aliases, description = excluded.description,
       url = excluded.url, icon_type = excluded.icon_type, icon_value = excluded.icon_value,
       sso_enabled = excluded.sso_enabled, health_check_enabled = excluded.health_check_enabled,
       health_check_url = excluded.health_check_url, open_in_new_tab = excluded.open_in_new_tab,
       sort_order = excluded.sort_order, created_at = excluded.created_at, updated_at = excluded.updated_at,
       oidc_client_id = excluded.oidc_client_id, allowed_group_ids = excluded.allowed_group_ids
   `).run(
-    app.id, app.groupId, app.name, app.description, app.url, app.iconType, app.iconValue,
+    app.id, app.groupId, app.name, app.aliases ?? "", app.description, app.url, app.iconType, app.iconValue,
     Number(app.ssoEnabled), Number(app.healthCheckEnabled), app.healthCheckUrl, Number(app.openInNewTab),
     app.sortOrder, app.createdAt, app.updatedAt, app.oidcClientId ?? null, encodeGroupIds(app.allowedGroupIds),
   );
@@ -155,14 +156,40 @@ function saveApp(app: App, newOidcClient?: ClientInput, inheritClientAccess = fa
   return findApp(app.id);
 }
 
-function newRecord() {
+function newRecord(id: string) {
   const now = new Date().toISOString();
-  return { id: randomUUID(), createdAt: now, updatedAt: now };
+  return { id, createdAt: now, updatedAt: now };
 }
 
-export function createGroup(input: z.infer<typeof newGroup>): Group {
+type CreateRequest = { key: string; subject: string };
+function digest(value: unknown) {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+// Claim the request and write its record in the same transaction.
+function createId(kind: "group" | "app", input: unknown, request?: CreateRequest) {
+  if (!request) return { id: randomUUID(), replay: false };
+  const db = getDb();
+  db.prepare("DELETE FROM catalog_creates WHERE expires <= unixepoch()").run();
+  const key = digest([kind, request.subject, request.key]);
+  const fingerprint = digest(input);
+  const previous = db.prepare("SELECT fingerprint, record_id FROM catalog_creates WHERE key = ?").get(key);
+  if (previous) {
+    if (previous.fingerprint !== fingerprint) {
+      throw new ApiError(409, "request_changed", "此请求已提交，请刷新核对后再编辑");
+    }
+    return { id: String(previous.record_id), replay: true };
+  }
+  const id = randomUUID();
+  db.prepare("INSERT INTO catalog_creates VALUES (?, ?, ?, unixepoch() + 86400)").run(key, fingerprint, id);
+  return { id, replay: false };
+}
+
+export function createGroup(input: z.infer<typeof newGroup>, request?: CreateRequest): Group {
   return transaction(getDb(), () => {
-    const group = { ...input, ...newRecord(), sortOrder: input.sortOrder ?? nextGroupOrder() };
+    const { id, replay } = createId("group", input, request);
+    if (replay) return findGroup(id);
+    const group = { ...input, ...newRecord(id), sortOrder: input.sortOrder ?? nextGroupOrder() };
     writeGroup(group);
     return group;
   });
@@ -176,9 +203,20 @@ export function updateGroup(id: string, input: z.infer<typeof editGroup>): Group
   });
 }
 
-export function deleteGroup(id: string, onlyIfEmpty = false, subject?: string): void {
+function generation() {
+  return Number(getDb().prepare("SELECT generation FROM catalog_version").get()!.generation);
+}
+
+function checkGeneration(expected?: number) {
+  if (expected !== undefined && generation() !== expected) {
+    throw new ApiError(409, "catalog_restored", "导航已恢复，旧删除操作已取消，请刷新后重试");
+  }
+}
+
+export function deleteGroup(id: string, onlyIfEmpty = false, subject?: string, expectedIds?: string[], version?: number): void {
   const db = getDb();
   transaction(db, () => {
+    checkGeneration(version);
     if (onlyIfEmpty && db.prepare("SELECT 1 FROM apps WHERE group_id = ? LIMIT 1").get(id)) {
       throw new ApiError(409, "group_not_empty", "分组已有项目，已取消删除。请检查内容后重新确认。");
     }
@@ -187,16 +225,25 @@ export function deleteGroup(id: string, onlyIfEmpty = false, subject?: string): 
     `).get(id, subject)) {
       throw new ApiError(403, "forbidden", "只有初始化管理员可以删除此分组");
     }
+    if (expectedIds) {
+      const members = db.prepare("SELECT id FROM apps WHERE group_id = ?").all(id);
+      const ids = new Set(expectedIds);
+      if (members.length !== ids.size || members.some((row) => !ids.has(String(row.id)))) {
+        throw new ApiError(409, "members_changed", "分组项目已变化，删除已取消。请核对最新清单后重新确认。");
+      }
+    }
     if (!db.prepare("DELETE FROM groups WHERE id = ?").run(id).changes) throw notFound("Group");
   });
 }
 
-export function createApp(input: z.infer<typeof newApp>): App {
+export function createApp(input: z.infer<typeof newApp>, request?: CreateRequest, subject?: string): App {
   return transaction(getDb(), () => {
+    const { id, replay } = createId("app", input, request);
+    if (replay) return findApp(id, subject);
     const { newOidcClient, ...fields } = input;
     findGroup(fields.groupId);
     validateAccessGroups(fields.allowedGroupIds);
-    const app = appSchema.parse({ ...fields, ...newRecord(), sortOrder: fields.sortOrder ?? nextAppOrder(fields.groupId) });
+    const app = appSchema.parse({ ...fields, ...newRecord(id), sortOrder: fields.sortOrder ?? nextAppOrder(fields.groupId) });
     return saveApp(app, newOidcClient, fields.allowedGroupIds === undefined);
   });
 }
@@ -220,12 +267,13 @@ export function updateApp(id: string, input: z.infer<typeof editApp>, subject?: 
   });
 }
 
-export function deleteApp(id: string, subject?: string): void {
+export function deleteApp(id: string, subject?: string, version?: number): void {
   const db = getDb();
-  const result = subject === undefined
-    ? db.prepare("DELETE FROM apps WHERE id = ?").run(id)
-    : db.prepare(`DELETE FROM apps WHERE id = ? AND ${allowsGroupMember}`).run(id, subject);
-  if (!result.changes) throw notFound("App");
+  transaction(db, () => {
+    checkGeneration(version);
+    findApp(id, subject);
+    db.prepare("DELETE FROM apps WHERE id = ?").run(id);
+  });
 }
 
 export function registerClientForApp(appId: string, input: ClientInput) {
@@ -339,7 +387,7 @@ export function readDashboard(subject?: string) {
       appsByGroup.set(app.groupId, list);
     }
     const groups = listGroups().map((group) => ({ ...group, apps: appsByGroup.get(group.id) ?? [] }));
-    return { settings: getSettings(), groups };
+    return { settings: getSettings(), groups, generation: generation() };
   }, false);
 }
 
@@ -353,38 +401,123 @@ export function exportBackup(): Backup {
   }), false);
 }
 
-export function importBackup(mode: "merge" | "replace", backup: Backup) {
+type ImportOptions = { token?: string; allowWiderAccess?: boolean };
+
+function summarize(current: Map<string, unknown>, items: { id: string }[], mode: ImportMode) {
+  const updated = items.filter(({ id }) => current.has(id)).length;
+  return { added: items.length - updated, updated, removed: mode === "replace" ? current.size - updated : 0 };
+}
+
+const settingLabels: Record<keyof Settings, string> = {
+  siteTitle: "站点标题", siteSubtitle: "副标题", passBrandName: "认证品牌",
+  defaultTheme: "默认主题", showHealthStatus: "显示健康检查", healthCheckIntervalSec: "探测间隔（秒）",
+};
+
+function planImport(mode: ImportMode, backup: Backup) {
   assertUniqueIds(backup.groups);
   assertUniqueIds(backup.apps);
+  const replacing = mode === "replace";
+  const currentApps = new Map(listApps().map((app) => [app.id, app]));
+  const currentGroups = new Map(listGroups().map((group) => [group.id, group]));
+  const settings = getSettings();
+  const clients = new Map(listClientOptions().map((client) => [client.clientId, client]));
+  const directory = new Map(getDb().prepare("SELECT id, name FROM directory_groups ORDER BY id").all()
+    .map((row) => [String(row.id), String(row.name)]));
+  const preview: ImportPreview = {
+    token: digest([mode, backup, generation(), [...currentApps.values()], [...currentGroups.values()],
+      settings, [...clients.values()], [...directory]]),
+    apps: summarize(currentApps, backup.apps, mode),
+    groups: summarize(currentGroups, backup.groups, mode),
+    settings: replacing ? (Object.keys(settings) as (keyof Settings)[])
+      .filter((key) => settings[key] !== backup.settings[key])
+      .map((key) => `${settingLabels[key]} · ${JSON.stringify(settings[key])} → ${JSON.stringify(backup.settings[key])}`) : [],
+    warnings: [], bindings: [], permissions: [], widened: [],
+  };
+  const validGroups = new Set(backup.groups.map(({ id }) => id));
+  if (!replacing) for (const id of currentGroups.keys()) validGroups.add(id);
+  const bound = new Set<string>();
+  const describe = (ids: string[] | null) => ids === null ? "全部登录用户" :
+    ids.length ? ids.map((id) => directory.get(id) ?? id).join("、") : "仅管理员";
+  function compare(label: string, before: string[] | null, after: string[] | null) {
+    if (encodeGroupIds(before) === encodeGroupIds(after)) return;
+    const wider = before !== null && (after === null || after.some((id) => !before.includes(id)));
+    (wider ? preview.widened : preview.permissions).push(`${label} · ${describe(before)} → ${describe(after)}`);
+  }
+  const apps = backup.apps.map((app) => {
+    if (!validGroups.has(app.groupId)) throw new ApiError(400, "invalid_backup", "备份中存在无效的分组引用");
+    const current = currentApps.get(app.id);
+    const preserve = !replacing && current;
+    const requested = preserve || app.oidcClientId === undefined ? current?.oidcClientId : app.oidcClientId;
+    let client = requested ? clients.get(requested) : undefined;
+    if (app.oidcClientId && !clients.has(app.oidcClientId)) {
+      preview.warnings.push(`${app.name} 缺少客户端 ${app.oidcClientId}，跳过该绑定`);
+    }
+    if (client && !replacing && client.appId && client.appId !== app.id) {
+      preview.warnings.push(`${app.name} 的客户端 ${client.clientId} 已被占用，跳过该绑定`);
+      client = undefined;
+    }
+    const missing = app.allowedGroupIds?.filter((id) => !directory.has(id));
+    if (missing?.length) preview.warnings.push(`${app.name} 缺少用户组 ${missing.join("、")}，跳过这些组`);
+    let ids = preserve || app.allowedGroupIds === undefined
+      ? current?.allowedGroupIds ?? null
+      : app.allowedGroupIds?.filter((id) => directory.has(id)) ?? null;
+    if (client && !current && (!replacing || app.allowedGroupIds === undefined)) {
+      const clientIds = client.allowedGroupIds;
+      const requestedIds = ids;
+      if (requestedIds !== null && (clientIds === null || clientIds.some((id) => !requestedIds.includes(id)))) {
+        preview.warnings.push(`${app.name} 的客户端权限超出快照范围，保留卡片限制并跳过绑定`);
+        client = undefined;
+      } else {
+        ids = clientIds;
+      }
+    }
+    if (client && bound.has(client.clientId)) throw new ApiError(400, "invalid_backup", "备份中有重复的客户端绑定");
+    if (client) bound.add(client.clientId);
+    if (current) compare(app.name, current.allowedGroupIds ?? null, ids);
+    if (client) compare("客户端 " + client.name, client.allowedGroupIds, ids);
+    const clientId = client?.clientId ?? null;
+    if ((current?.oidcClientId ?? null) !== clientId) {
+      preview.bindings.push(`${app.name} · ${current?.oidcClientId ?? "未绑定"} → ${clientId ?? "未绑定"}`);
+    }
+    return {
+      ...app, aliases: app.aliases ?? current?.aliases ?? "", oidcClientId: clientId, allowedGroupIds: ids,
+      ssoEnabled: preserve ? current.ssoEnabled : app.ssoEnabled,
+    };
+  });
+  if (replacing) {
+    const retained = new Set(apps.map((app) => app.id));
+    for (const app of currentApps.values()) {
+      if (app.oidcClientId && !retained.has(app.id)) preview.bindings.push(`${app.name} 将解除绑定 ${app.oidcClientId}`);
+    }
+  }
+  return { preview, apps };
+}
 
+export function previewBackup(mode: ImportMode, backup: Backup) {
+  return transaction(getDb(), () => planImport(mode, backup).preview, false);
+}
+
+export function importBackup(mode: ImportMode, backup: Backup, options: ImportOptions = {}) {
   const db = getDb();
   return transaction(db, () => {
-    const currentApps = new Map(listApps().map((app) => [app.id, app]));
-    const validGroups = new Set(backup.groups.map(({ id }) => id));
-    if (mode === "merge") {
-      for (const { id } of listGroups()) validGroups.add(id);
+    const { preview, apps } = planImport(mode, backup);
+    if ((options.token !== undefined || mode === "replace") && options.token !== preview.token) {
+      throw new ApiError(409, "preview_changed", "请重新预览最新数据后确认导入");
     }
-    if (backup.apps.some(({ groupId }) => !validGroups.has(groupId))) {
-      throw new ApiError(400, "invalid_backup", "备份中存在无效的分组引用");
+    if (preview.widened.length && !options.allowWiderAccess) {
+      throw new ApiError(409, "access_confirmation", "请单独确认放宽访问权限");
     }
-    if (mode === "replace") db.exec("DELETE FROM groups; DELETE FROM settings;");
-    else {
-      const unlink = db.prepare("UPDATE apps SET oidc_client_id = NULL WHERE id = ?");
-      for (const { id } of backup.apps) unlink.run(id);
+    if (mode === "replace") {
+      db.exec("DELETE FROM groups; DELETE FROM settings;");
+      writeSettings(backup.settings);
     }
     for (const group of backup.groups) writeGroup(group);
-    const clientExists = db.prepare("SELECT 1 FROM oidc_clients WHERE client_id = ?");
-    for (const app of backup.apps) {
-      const current = currentApps.get(app.id);
-      const clientId = app.oidcClientId === undefined ? current?.oidcClientId : app.oidcClientId;
-      const groups = app.allowedGroupIds === undefined ? current?.allowedGroupIds : app.allowedGroupIds;
-      saveApp({
-        ...app,
-        oidcClientId: clientId && clientExists.get(clientId) ? clientId : null,
-        allowedGroupIds: groups ? existingGroupIds(groups) : null,
-      });
+    for (const app of apps) {
+      // A merge must never mutate client grants, even if older data was out of sync.
+      if (mode === "merge") writeApp({ ...app, ssoEnabled: Boolean(app.oidcClientId) || app.ssoEnabled });
+      else saveApp(app);
     }
-    writeSettings(backup.settings);
-    return { mode, groups: backup.groups.length, apps: backup.apps.length };
+    db.exec("UPDATE catalog_version SET generation = generation + 1");
+    return { mode, groups: backup.groups.length, apps: apps.length };
   });
 }

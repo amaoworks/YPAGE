@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useMemo, useState, useEffect, useRef, type FormEvent, type KeyboardEvent } from "react";
 import {
   Check,
   ChevronDown,
@@ -24,15 +24,16 @@ import { Modal } from "@/components/ui/modal";
 import { Switch } from "@/components/ui/switch";
 import { apiSend, copyText } from "@/lib/client/api";
 import { oidcRoutes } from "@/lib/oidc/paths";
-import type { OidcClient, PublicOidc } from "@/lib/portal-types";
-import { envTemplate, isHttpUrl, suggestCallbackUrl } from "@/lib/view";
+import type { ClientSummary, PublicOidc } from "@/lib/portal-types";
+import { buildSnippet, type SnippetTab } from "@/lib/oidc/snippets";
+import { CallbackSelect } from "@/components/ui/callback-select";
+import { type CallbackPreset, isHttpUrl, suggestCallbackUrl } from "@/lib/view";
 
 const clientsPath = "/api/oidc/clients";
 type ClientInput = Pick<
-  OidcClient,
+  ClientSummary,
   "name" | "redirectUris" | "postLogoutRedirectUris" | "skipConsent" | "tokenEndpointAuthMethod"
 >;
-type SnippetTab = "env" | "authjs" | "node" | "python" | "proxy";
 
 const scopeGuide = [
   { key: "openid", name: "身份识别（必选）", desc: "验证登录身份并返回用户唯一标识 sub" },
@@ -50,70 +51,13 @@ const snippetTabs: { id: SnippetTab; label: string }[] = [
   { id: "proxy", label: "oauth2-proxy" },
 ];
 
-function buildSnippet(
-  tab: SnippetTab,
-  oidc: PublicOidc,
-  client?: Pick<OidcClient, "clientId" | "clientSecret" | "redirectUris" | "tokenEndpointAuthMethod">,
-): string {
-  if (tab === "env") return envTemplate(oidc, client);
-  const issuer = oidc.issuer ?? "https://pass.example.com";
-  const clientId = client?.clientId ?? "your-client-id";
-  const clientSecret = client?.clientSecret ?? "your-client-secret";
-  const authMethod = client?.tokenEndpointAuthMethod ?? "client_secret_post";
-  const callback = client?.redirectUris?.[0] ?? "https://app.example.com/api/auth/callback";
-
-  if (tab === "authjs") {
-    return `{
-  id: "ypass",
-  name: "${oidc.brandName}",
-  type: "oidc",
-  issuer: "${issuer}",
-  clientId: process.env.OIDC_CLIENT_ID,       // ${clientId}
-  clientSecret: process.env.OIDC_CLIENT_SECRET,
-  authorization: { params: { scope: "${oidc.scope}" } },
-  client: { token_endpoint_auth_method: "${authMethod}" },
-}`;
-  }
-  if (tab === "node") {
-    const authFn = authMethod === "client_secret_basic" ? "ClientSecretBasic" : "ClientSecretPost";
-    return `import * as client from "openid-client";
-
-const config = await client.discovery(
-  new URL("${issuer}"),
-  "${clientId}",
-  process.env.OIDC_CLIENT_SECRET!,
-  client.${authFn}(process.env.OIDC_CLIENT_SECRET!),
-);`;
-  }
-  if (tab === "python") {
-    return `oauth.register(
-    name="ypass",
-    server_metadata_url="${issuer}/.well-known/openid-configuration",
-    client_id="${clientId}",
-    client_secret=os.environ["OIDC_CLIENT_SECRET"],
-    client_kwargs={
-        "scope": "${oidc.scope}",
-        "token_endpoint_auth_method": "${authMethod}",
-    },
-)`;
-  }
-  return `oauth2-proxy \\
-  --provider=oidc \\
-  --oidc-issuer-url=${issuer} \\
-  --client-id=${clientId} \\
-  --client-secret=${clientSecret} \\
-  --redirect-url=${callback} \\
-  --scope="${oidc.scope}" \\
-  --code-challenge-method=S256`;
-}
-
 function formatDate(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });
 }
 
-export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | null; initialAppId?: string }) {
+export function OidcView({ clients, initialAppId }: { clients: ClientSummary[] | null; initialAppId?: string }) {
   const { data, notify, refresh } = usePortal();
   const apps = useMemo(
     () => data.groups.flatMap((group) => group.apps.map((app) => ({ ...app, groupName: group.name }))),
@@ -123,10 +67,10 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
   const initialClient = clients?.find((client) => client.clientId === initialApp?.oidcClientId);
 
   const [registered, setRegistered] = useState(clients ?? []);
-  const [editorState, setEditorState] = useState<{ mode: "create"; appId?: string } | { mode: "edit"; client: OidcClient } | null>(
+  const [editorState, setEditorState] = useState<{ mode: "create"; appId?: string } | { mode: "edit"; client: ClientSummary } | null>(
     () => (clients && initialApp && !initialApp.oidcClientId ? { mode: "create", appId: initialApp.id } : null),
   );
-  const [credentials, setCredentials] = useState<OidcClient | null>(initialClient ?? null);
+  const [credentials, setCredentials] = useState<ClientSummary | null>(initialClient ?? null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [copiedKey, setCopiedKey] = useState("");
   const [guideTab, setGuideTab] = useState<SnippetTab>("env");
@@ -153,7 +97,7 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
   }
 
   async function createClient(input: ClientInput, appId?: string) {
-    const { client: created } = await apiSend<{ client: OidcClient }>(clientsPath, "POST", { ...input, appId });
+    const { client: created } = await apiSend<{ client: ClientSummary }>(clientsPath, "POST", { ...input, appId });
     setRegistered((items) => [created, ...items]);
     setEditorState(null);
     setCredentials(created);
@@ -161,8 +105,8 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
     notify(`客户端「${created.name}」已注册`, { tone: "success" });
   }
 
-  async function updateClient(client: OidcClient, input: ClientInput) {
-    const { client: updated } = await apiSend<{ client: OidcClient }>(`${clientsPath}/${client.clientId}`, "PUT", input);
+  async function updateClient(client: ClientSummary, input: ClientInput) {
+    const { client: updated } = await apiSend<{ client: ClientSummary }>(`${clientsPath}/${client.clientId}`, "PUT", input);
     setRegistered((items) => items.map((item) => (item.clientId === updated.clientId ? updated : item)));
     setCredentials((current) => (current?.clientId === updated.clientId ? updated : current));
     setEditorState(null);
@@ -170,13 +114,13 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
     notify(`客户端「${updated.name}」已更新`, { tone: "success" });
   }
 
-  function askRotate(client: OidcClient) {
+  function askRotate(client: ClientSummary) {
     setConfirm({
       title: "轮换客户端密钥",
       body: `「${client.name}」的旧密钥、已有授权与令牌会立即失效，轮换后请及时更新业务应用配置。`,
       label: "确认轮换",
       async run() {
-        const { client: rotated } = await apiSend<{ client: OidcClient }>(`${clientsPath}/${client.clientId}/secret`, "POST");
+        const { client: rotated } = await apiSend<{ client: ClientSummary }>(`${clientsPath}/${client.clientId}/secret`, "POST");
         setRegistered((items) => items.map((item) => (item.clientId === rotated.clientId ? rotated : item)));
         setCredentials(rotated);
         await refresh().catch(() => undefined);
@@ -185,7 +129,7 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
     });
   }
 
-  function askDelete(client: OidcClient) {
+  function askDelete(client: ClientSummary) {
     setConfirm({
       title: "删除客户端",
       body: `确定删除「${client.name}」？该客户端的全部授权和令牌会被立即撤销，业务应用将无法继续使用 ${data.oidc.brandName} 登录。`,
@@ -448,7 +392,7 @@ export function OidcView({ clients, initialAppId }: { clients: OidcClient[] | nu
             <div className="oidc-section-head">
               <div>
                 <h2>接入代码参考</h2>
-                <p className="kicker">使用管理员账号登录后，可在此注册客户端并直接生成带真实密钥的配置模板。</p>
+                <p className="kicker">初始化管理员可在「接入配置」中按需查看或复制密钥。</p>
               </div>
               <div className="seg-tabs" role="tablist" aria-label="代码模板">
                 {snippetTabs.map((tab) => (
@@ -537,7 +481,7 @@ function ClientEditorModal({
   onSubmit,
 }: {
   mode: "create" | "edit";
-  client?: OidcClient;
+  client?: ClientSummary;
   initialAppId?: string;
   apps: { id: string; name: string; url: string; groupName: string }[];
   brandName: string;
@@ -545,6 +489,7 @@ function ClientEditorModal({
   onSubmit: (input: ClientInput, appId?: string) => Promise<void>;
 }) {
   const prefillApp = apps.find((a) => a.id === initialAppId);
+  const [preset, setPreset] = useState<CallbackPreset>("custom");
   const [selectedAppId, setSelectedAppId] = useState(prefillApp?.id ?? "");
   const [name, setName] = useState(client?.name ?? prefillApp?.name ?? "");
   const [redirectUris, setRedirectUris] = useState<string[]>(() => {
@@ -557,7 +502,7 @@ function ClientEditorModal({
   });
   const [uriInput, setUriInput] = useState("");
   const [postLogoutText, setPostLogoutText] = useState(client?.postLogoutRedirectUris.join("\n") ?? "");
-  const [authMethod, setAuthMethod] = useState<OidcClient["tokenEndpointAuthMethod"]>(
+  const [authMethod, setAuthMethod] = useState<ClientSummary["tokenEndpointAuthMethod"]>(
     client?.tokenEndpointAuthMethod ?? "client_secret_post",
   );
   const [skipConsent, setSkipConsent] = useState(client?.skipConsent ?? false);
@@ -569,7 +514,7 @@ function ClientEditorModal({
     const chosen = apps.find((a) => a.id === appId);
     if (!chosen) return;
     setName(chosen.name);
-    const suggested = suggestCallbackUrl(chosen.url);
+    const suggested = suggestCallbackUrl(chosen.url, preset);
     if (suggested) setRedirectUris([suggested]);
     setUriInput("");
     setError("");
@@ -674,6 +619,13 @@ function ClientEditorModal({
             />
           </Field>
 
+          {mode === "create" && <CallbackSelect value={preset} onChange={(value) => {
+            const app = apps.find((item) => item.id === selectedAppId);
+            if (app) setRedirectUris((uris) => uris.map((uri) =>
+              uri === suggestCallbackUrl(app.url, preset) ? suggestCallbackUrl(app.url, value) : uri));
+            setPreset(value);
+            setAuthMethod(value === "proxy" ? "client_secret_basic" : "client_secret_post");
+          }} />}
           <Field
             label="回调地址（Redirect URI）"
             hint="登录成功后回跳到业务应用的精确地址，按回车或点添加可登记多个（支持局域网 HTTP）。"
@@ -683,7 +635,7 @@ function ClientEditorModal({
                 value={uriInput}
                 inputMode="url"
                 spellCheck={false}
-                placeholder="https://app.example.com/api/auth/callback"
+                placeholder={suggestCallbackUrl("https://app.example.com", preset)}
                 onChange={(event) => {
                   setUriInput(event.target.value);
                   setError("");
@@ -731,7 +683,7 @@ function ClientEditorModal({
               >
                 <select
                   value={authMethod}
-                  onChange={(event) => setAuthMethod(event.target.value as OidcClient["tokenEndpointAuthMethod"])}
+                  onChange={(event) => setAuthMethod(event.target.value as ClientSummary["tokenEndpointAuthMethod"])}
                 >
                   <option value="client_secret_post">client_secret_post（推荐）</option>
                   <option value="client_secret_basic">client_secret_basic</option>
@@ -774,16 +726,38 @@ function CredentialsModal({
   onRotate,
   onClose,
 }: {
-  client: OidcClient;
+  client: ClientSummary;
   oidc: PublicOidc;
   copiedKey: string;
   onCopy: (key: string, value: string, label?: string) => void;
   onRotate: () => void;
   onClose: () => void;
 }) {
-  const [revealSecret, setRevealSecret] = useState(false);
+  const [secret, setSecret] = useState("");
+  const [readError, setReadError] = useState("");
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  function hide() {
+    request.current?.abort();
+    setSecret("");
+  }
+  async function withSecret(use: (value: string) => void) {
+    if (secret) return use(secret);
+    request.current?.abort();
+    setReadError("");
+    const current = new AbortController();
+    request.current = current;
+    try {
+      const result = await apiSend<{ clientSecret: string }>(
+        `${clientsPath}/${client.clientId}/secret`, "GET", undefined, undefined, current.signal,
+      );
+      if (!current.signal.aborted) use(result.clientSecret);
+    } catch (error) {
+      if (!current.signal.aborted) setReadError(error instanceof Error ? error.message : "无法读取密钥");
+    }
+  }
   const [activeTab, setActiveTab] = useState<SnippetTab>("env");
-  const snippet = buildSnippet(activeTab, oidc, client);
+  const snippet = buildSnippet(activeTab, oidc, client, secret || "••••••••");
 
   return (
     <Modal onClose={onClose} className="editor-modal editor-modal-lg" labelledBy="oidc-creds-title">
@@ -799,6 +773,7 @@ function CredentialsModal({
         </div>
 
         <div className="modal-body">
+          {readError && <p role="alert" className="form-error">{readError}</p>}
           <div className="creds-table">
             <div className="creds-row">
               <span className="creds-key">Client ID</span>
@@ -809,21 +784,21 @@ function CredentialsModal({
             <div className="creds-row">
               <span className="creds-key">Client Secret</span>
               <code className="creds-val">
-                {revealSecret ? client.clientSecret : "••••••••••••••••••••••••••••••••"}
+                {secret || "••••••••••••••••••••••••••••••••"}
               </code>
               <div className="creds-btn-group">
                 <button
                   type="button"
                   className="icon-btn"
-                  aria-label={revealSecret ? "隐藏密钥" : "显示密钥"}
-                  title={revealSecret ? "隐藏密钥" : "显示密钥"}
-                  onClick={() => setRevealSecret((show) => !show)}
+                  aria-label={secret ? "隐藏密钥" : "显示密钥"}
+                  title={secret ? "隐藏密钥" : "显示密钥"}
+                  onClick={() => secret ? hide() : void withSecret(setSecret)}
                 >
-                  {revealSecret ? <EyeOff size={14} strokeWidth={1.8} /> : <Eye size={14} strokeWidth={1.8} />}
+                  {secret ? <EyeOff size={14} strokeWidth={1.8} /> : <Eye size={14} strokeWidth={1.8} />}
                 </button>
                 <CopyButton
                   copied={copiedKey === "modal-secret"}
-                  onClick={() => onCopy("modal-secret", client.clientSecret)}
+                  onClick={() => void withSecret((value) => onCopy("modal-secret", value, "密钥"))}
                 />
               </div>
             </div>
@@ -858,7 +833,12 @@ function CredentialsModal({
             <div className="code-block">
               <div className="code-head">
                 <span>{snippetTabs.find((t) => t.id === activeTab)?.label}</span>
-                <CopyButton copied={copiedKey === `modal-code-${activeTab}`} onClick={() => onCopy(`modal-code-${activeTab}`, snippet)} />
+                {activeTab === "env" ? (
+                  <button type="button" className="text-btn" onClick={() => void withSecret((value) =>
+                    onCopy("modal-env", buildSnippet("env", oidc, client, value), "含密钥的 .env"))}>
+                    {copiedKey === "modal-env" ? "已复制" : "复制含密钥的配置"}
+                  </button>
+                ) : <CopyButton copied={copiedKey === `modal-code-${activeTab}`} onClick={() => onCopy(`modal-code-${activeTab}`, snippet)} />}
               </div>
               <pre className="code-mono">{snippet}</pre>
             </div>
@@ -866,7 +846,7 @@ function CredentialsModal({
         </div>
 
         <div className="modal-foot">
-          <button type="button" className="text-btn" onClick={onRotate}>
+          <button type="button" className="text-btn" onClick={() => { hide(); onRotate(); }}>
             <RefreshCw size={13} strokeWidth={1.8} aria-hidden="true" />
             轮换密钥
           </button>

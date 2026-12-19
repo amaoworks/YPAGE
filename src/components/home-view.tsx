@@ -2,20 +2,14 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import {
   ArrowRight, ArrowUpRight, FolderPlus, LayoutGrid, Pencil, Pin, Plus,
   RefreshCw, Search, ShieldCheck, Upload,
 } from "lucide-react";
 import type { App } from "@/lib/db/schema";
-import type { Probe, StatusPhase } from "@/lib/portal-types";
-import {
-  clearUsageHistory,
-  readUsageMap,
-  recordUsage,
-  selectQuickApps,
-  type UsageMap,
-} from "@/lib/client/usage";
+import type { PortalGroup, Probe, StatusPhase } from "@/lib/portal-types";
+import { selectQuickApps } from "@/lib/client/usage";
 import {
   appHost,
   appSsoLabel,
@@ -42,19 +36,26 @@ function accentClass(key: string): string {
 export function HomeView() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { data, statuses, statusPhase, refresh, refreshStatus, savePreferences, notify, openSearch } = usePortal();
+  const { data, usage, trackVisit, clearVisits, statuses, statusPhase, refresh, refreshStatus, savePreferences, notify, openSearch } = usePortal();
   const { openGroupEditor, openAppEditor } = useCatalogEditor();
   const [shortcut, setShortcut] = useState("Ctrl K");
   const [refreshing, setRefreshing] = useState(false);
   const [pinSaving, setPinSaving] = useState(false);
-  const [usage, setUsage] = useState<UsageMap>({});
   const { canEditCatalog, canManageSite, isOwner } = data.access;
   const { pinnedIds, defaultGroupId } = data.preferences;
-  const subject = data.user.sub;
 
   const groupId = searchParams.get("group") ?? defaultGroupId ?? "all";
   const activeGroup = groupId !== "all" && data.groups.some((group) => group.id === groupId) ? groupId : "all";
-  const visible = activeGroup === "all" ? data.groups : data.groups.filter((group) => group.id === activeGroup);
+  const [limit, setLimit] = useState(60);
+  const filtered = activeGroup === "all" ? data.groups : data.groups.filter((group) => group.id === activeGroup);
+  const visible: (PortalGroup & { shown: App[] })[] = [];
+  let remaining = limit;
+  for (const group of filtered) {
+    if (remaining <= 0) break;
+    visible.push({ ...group, shown: group.apps.slice(0, remaining) });
+    remaining -= Math.max(1, group.apps.length);
+  }
+  const more = remaining < 0 || visible.length < filtered.length;
   const allApps = useMemo(() => data.groups.flatMap((group) => group.apps), [data.groups]);
   const totalApps = allApps.length;
   const probed = useMemo(() => allApps.filter((app) => app.healthCheckEnabled), [allApps]);
@@ -101,31 +102,16 @@ export function HomeView() {
     [shortcutApps],
   );
 
-  const trackVisit = useCallback((appId: string) => {
-    setUsage((current) => recordUsage(subject, current, appId));
-  }, [subject]);
 
   useEffect(() => {
     if (/Mac|iPhone|iPad|iPod/i.test(navigator.platform) || /Mac OS X/.test(navigator.userAgent)) setShortcut("⌘ K");
   }, []);
 
   useEffect(() => {
-    setUsage(readUsageMap(subject));
-  }, [subject]);
-
-  useEffect(() => {
-    const onVisit = (event: Event) => {
-      const appId = (event as CustomEvent<{ appId?: string }>).detail?.appId;
-      if (appId) trackVisit(appId);
-    };
     const onFocus = () => void refresh().catch(() => undefined);
-    window.addEventListener("ypage:visit", onVisit);
     window.addEventListener("focus", onFocus);
-    return () => {
-      window.removeEventListener("ypage:visit", onVisit);
-      window.removeEventListener("focus", onFocus);
-    };
-  }, [refresh, trackVisit]);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refresh]);
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -147,6 +133,7 @@ export function HomeView() {
   }, [shortcutApps, trackVisit]);
 
   function selectGroup(next: string) {
+    setLimit(60);
     const url = new URL(window.location.href);
     if (next === (defaultGroupId ?? "all")) url.searchParams.delete("group");
     else url.searchParams.set("group", next);
@@ -168,8 +155,7 @@ export function HomeView() {
   }
 
   function clearRecent() {
-    clearUsageHistory(subject);
-    setUsage({});
+    clearVisits();
     notify("已清除最近访问记录");
   }
 
@@ -368,7 +354,7 @@ export function HomeView() {
               </div>
               {group.apps.length > 0 ? (
                 <div className="bento-grid">
-                  {group.apps.map((app) => (
+                  {group.shown.map((app) => (
                     <AppCell
                       key={app.id}
                       app={app}
@@ -402,6 +388,11 @@ export function HomeView() {
             </section>
           );
         })}
+        {more && (
+          <button className="text-btn" type="button" onClick={() => setLimit((count) => count + 60)}>
+            加载更多项目
+          </button>
+        )}
       </main>
 
       <footer className="foot-strip">
@@ -419,7 +410,7 @@ export function HomeView() {
 function statusLine(enabled: boolean, probed: number, healthy: number, phase: StatusPhase, known: number): string {
   if (!enabled) return "未开启探测";
   if (probed === 0) return "没有探测项";
-  if (phase === "error" && known === 0) return "探测失败";
+  if (phase === "error") return known ? "结果已过期" : "探测失败";
   if (phase === "loading" && known === 0) return "正在检查";
   return `${healthy} / ${probed} 在线`;
 }
@@ -433,7 +424,7 @@ function summaryTone(
   if (!enabled || probed.length === 0) return "";
   const results = probed.map((app) => statuses.get(app.id)).filter((item): item is Probe => item !== undefined);
   if (phase === "loading" && results.length < probed.length) return "";
-  if (phase === "error" && results.length === 0) return "offline";
+  if (phase === "error") return "pending";
   if (results.some((probe) => probe.status === "offline")) return "offline";
   if (results.some((probe) => probe.status === "degraded" || probe.latencyMs >= slowProbeMs)) return "degraded";
   return results.length > 0 ? "online" : "";
