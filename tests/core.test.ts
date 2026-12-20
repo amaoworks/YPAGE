@@ -4,9 +4,11 @@ import { adjacentBeforeId, reorderIndex } from "@/lib/order";
 import { searchApps, stepIndex } from "@/lib/search";
 import { safeNext } from "@/lib/auth/oidc";
 import {
+  accentClass,
   envTemplate,
   formatGroupIcon,
   isHttpUrl,
+  monogram,
   probeLabel,
   probeTitle,
   probeTone,
@@ -106,6 +108,11 @@ describe("view & search helpers", () => {
     assert.equal(isHttpUrl("https://user:pass@example.com"), false);
     assert.equal(isHttpUrl("javascript:alert(1)"), false);
     assert.equal(toIconName("BookOpen"), "book-open");
+    assert.equal(monogram("文档管理"), "文");
+    assert.equal(monogram("  grafana "), "G");
+    assert.equal(monogram("「知识库」"), "知");
+    assert.equal(monogram(""), "Y");
+    assert.match(accentClass("demo-app-id"), /^t-(terracotta|sage|ochre|slate|ocean|plum)$/);
     assert.match(envTemplate({ brandName: "YPASS", issuer: null, discoveryUrl: null, scope: "openid" }), /OIDC_ISSUER=/);
     assert.match(envTemplate({ brandName: "YPASS", issuer: "https://pass.example.com", discoveryUrl: null, scope: "openid profile" }, { clientId: "notes", clientSecret: "abc" }), /OIDC_CLIENT_ID=notes/);
     assert.equal(suggestCallbackUrl("https://app.example.com/home"), "https://app.example.com/api/auth/callback");

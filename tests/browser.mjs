@@ -46,6 +46,10 @@ await productionTest(async ({ context, baseURL, serviceURL }) => {
   await page.waitForFunction((url) => document.querySelector("[name=site]")?.value === url, baseURL);
   await page.fill("[name=username]", "demo");
   await page.fill("[name=password]", "test-password");
+  await button("显示密码").click();
+  assert.equal(await page.locator("[name=password]").getAttribute("type"), "text");
+  await button("隐藏密码").click();
+  assert.equal(await page.locator("[name=password]").getAttribute("type"), "password");
   await button("完成初始化").click();
   await page.waitForURL(/\/interaction\//);
   await button("取消").click();
@@ -235,6 +239,15 @@ await productionTest(async ({ context, baseURL, serviceURL }) => {
     await capture("desktop");
     await page.goto("/admin");
     await capture("admin");
+    const adminFilter = page.getByLabel("筛选导航项目");
+    await adminFilter.fill("代码");
+    assert.equal(await page.locator(".app-row").count(), 1);
+    await button("清除筛选").click();
+    assert.equal(await page.locator(".app-row").count(), 9);
+    await button("折叠分组 开发与运维").click();
+    assert.equal(await page.locator(".app-row").count(), 6);
+    await button("展开分组 开发与运维").click();
+    assert.equal(await page.locator(".app-row").count(), 9);
     await api.patch("/api/apps/" + doc.id, { data: { healthCheckEnabled: true, healthCheckUrl: serviceURL } });
     await page.goto("/");
     await page.getByText("1 / 1 在线").waitFor();
@@ -255,6 +268,10 @@ await productionTest(async ({ context, baseURL, serviceURL }) => {
     assert.equal(await page.getByRole("option").count(), 30);
     await search.press("ArrowUp");
     assert.equal(await page.locator('[role=option][aria-selected=true]').getAttribute("aria-posinset"), "500");
+    await search.fill("音乐");
+    assert.equal(await dialog.locator("mark.cmd-mark").first().textContent(), "音乐");
+    await button("清空").click();
+    assert.equal(await search.inputValue(), "");
     await search.fill("yinyue");
     await page.getByRole("option", { name: /音乐/ }).waitFor();
     const popup = page.waitForEvent("popup");
@@ -266,7 +283,13 @@ await productionTest(async ({ context, baseURL, serviceURL }) => {
     assert.equal(await page.locator(".bento-grid [aria-label^='打开 ']").count(), 61);
     await button("加载更多项目").click();
     assert.equal(await page.locator(".bento-grid [aria-label^='打开 ']").count(), 121);
-    console.log("Probe expiry, 500-card search and recent history passed");
+    await button("紧凑视图").click();
+    assert.ok(await page.locator(".bento-grid-compact").first().isVisible());
+    await page.reload();
+    assert.ok(await page.locator(".bento-grid-compact").first().isVisible());
+    await button("舒适卡片").click();
+    assert.equal(await page.locator(".bento-grid-compact").count(), 0);
+    console.log("Probe expiry, 500-card search, density switch and recent history passed");
   }
 
   async function checkMember() {

@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { Field } from "@/components/ui/field";
+import { PasswordInput } from "@/components/ui/password-input";
 import { getSettings } from "@/lib/db/store";
 import { installation } from "@/lib/installation";
 import { interactionPath, oidcInternalOrigin } from "@/lib/oidc/paths";
@@ -40,7 +41,9 @@ export default async function InteractionPage({ params, searchParams }: {
       </div>
       <h1>认证请求已过期</h1>
       <p className="hint">请返回原应用，重新发起登录。</p>
-      <a className="inv-btn" href={`${setup.site}/api/auth/login`}>重新登录门户</a>
+      <div className="auth-actions">
+        <a className="inv-btn auth-submit" href={`${setup.site}/api/auth/login`}>重新登录门户</a>
+      </div>
     </section></main>;
   }
   if (!response.ok) throw new Error("Failed to read the YPASS interaction");
@@ -53,17 +56,17 @@ export default async function InteractionPage({ params, searchParams }: {
       <section className="panel account-panel" aria-labelledby="interaction-title">
         <div className="auth-mark" aria-hidden="true">
           <span className="logo-sq">{(brand.trim()[0] || "Y").toUpperCase()}</span>
-          <span className="auth-mark-label">{brand} · SSO</span>
+          <span className="auth-mark-label">{brand} · SINGLE SIGN-ON</span>
         </div>
         <h1 id="interaction-title">{login ? `登录 ${brand}` : "确认授权"}</h1>
-        {login ? <p className="hint">登录后继续使用「{interaction.clientName}」</p> : null}
+        {login ? <p className="hint">登录后继续前往「{interaction.clientName}」</p> : null}
         <form className="account-form" method="post" action={path}>
           {login ? <>
             <Field label="用户名">
-              <input name="username" required maxLength={63} autoCapitalize="none" autoComplete="username" />
+              <input name="username" required maxLength={63} autoFocus autoCapitalize="none" autoComplete="username" />
             </Field>
             <Field label="密码">
-              <input type="password" name="password" required maxLength={256} autoComplete="current-password" />
+              <PasswordInput name="password" required maxLength={256} autoComplete="current-password" />
             </Field>
             {query.error === "credentials" ? <p className="form-error" role="alert">用户名或密码不正确。</p> : null}
             {query.error === "rate_limit" ? <p className="form-error" role="alert">尝试次数过多，请稍后再试。</p> : null}
@@ -85,9 +88,13 @@ export default async function InteractionPage({ params, searchParams }: {
               <ul className="consent-list">{[...requestedPermissions].map((item) => <li key={item}>{item}</li>)}</ul>
             </div> : null}
           </>}
-          <div className="actions">
-            <button className="inv-btn" name="action" value={login ? "login" : "consent"}>{login ? "登录" : "同意授权"}</button>
-            <button className="text-btn" name="action" value="cancel" formNoValidate>取消</button>
+          <div className="auth-actions">
+            <button className="inv-btn auth-submit" name="action" value={login ? "login" : "consent"}>
+              {login ? "登录" : "同意授权"}
+            </button>
+            <button className="text-btn auth-cancel" name="action" value="cancel" formNoValidate>
+              取消
+            </button>
           </div>
         </form>
       </section>

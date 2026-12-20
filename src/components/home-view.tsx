@@ -5,12 +5,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import {
   ArrowRight, ArrowUpRight, FolderPlus, LayoutGrid, Pencil, Pin, Plus,
-  RefreshCw, Search, ShieldCheck, Upload,
+  RefreshCw, Rows3, Search, ShieldCheck, Upload,
 } from "lucide-react";
 import type { App } from "@/lib/db/schema";
 import type { PortalGroup, Probe, StatusPhase } from "@/lib/portal-types";
 import { selectQuickApps } from "@/lib/client/usage";
 import {
+  accentClass,
   appHost,
   appSsoLabel,
   displayName,
@@ -25,15 +26,10 @@ import { useCatalogEditor } from "@/components/catalog-editors";
 import { usePortal } from "@/components/portal-context";
 import { openTarget } from "@/components/shell";
 
-const accents = ["t-terracotta", "t-sage", "t-ochre", "t-slate", "t-ocean", "t-plum"];
+const DENSITY_KEY = "ypage-density-v1";
+export type ViewDensity = "comfort" | "compact";
 
-function accentClass(key: string): string {
-  let hash = 0;
-  for (let index = 0; index < key.length; index += 1) hash = (hash * 31 + key.charCodeAt(index)) >>> 0;
-  return accents[hash % accents.length];
-}
-
-export function HomeView() {
+export function HomeView({ initialDensity = "comfort" }: { initialDensity?: ViewDensity } = {}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { data, usage, trackVisit, clearVisits, statuses, statusPhase, refresh, refreshStatus, savePreferences, notify, openSearch } = usePortal();
@@ -41,6 +37,7 @@ export function HomeView() {
   const [shortcut, setShortcut] = useState("Ctrl K");
   const [refreshing, setRefreshing] = useState(false);
   const [pinSaving, setPinSaving] = useState(false);
+  const [density, setDensity] = useState<ViewDensity>(initialDensity);
   const { canEditCatalog, canManageSite, isOwner } = data.access;
   const { pinnedIds, defaultGroupId } = data.preferences;
 
@@ -102,10 +99,28 @@ export function HomeView() {
     [shortcutApps],
   );
 
-
   useEffect(() => {
     if (/Mac|iPhone|iPad|iPod/i.test(navigator.platform) || /Mac OS X/.test(navigator.userAgent)) setShortcut("⌘ K");
+    if (!/(?:^|;\s*)ypage-density=(compact|comfort)(?:;|$)/.test(document.cookie)) {
+      try {
+        const saved = window.localStorage.getItem(DENSITY_KEY);
+        if (saved === "compact" || saved === "comfort") setDensity(saved);
+      } catch {
+        // Ignore storage errors.
+      }
+    }
   }, []);
+
+  function updateDensity(next: ViewDensity) {
+    setDensity(next);
+    const secure = window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `ypage-density=${next}; Path=/; Max-Age=31536000; SameSite=Lax${secure}`;
+    try {
+      window.localStorage.setItem(DENSITY_KEY, next);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
 
   useEffect(() => {
     const onFocus = () => void refresh().catch(() => undefined);
@@ -179,6 +194,7 @@ export function HomeView() {
   }
 
   const showHealth = data.settings.showHealthStatus && probed.length > 0;
+  const gridClass = density === "compact" ? "bento-grid bento-grid-compact" : "bento-grid";
 
   return (
     <div className="page catalog-page">
@@ -192,7 +208,7 @@ export function HomeView() {
           aria-haspopup="dialog"
           onClick={openSearch}
         >
-          <Search size={20} strokeWidth={1.8} aria-hidden="true" />
+          <Search size={20} strokeWidth={1.8} className="hero-search-icon" aria-hidden="true" />
           <span>搜索项目、描述或域名，支持拼音…</span>
           <kbd className="desktop-hint">{shortcut}</kbd>
         </button>
@@ -208,7 +224,7 @@ export function HomeView() {
                 disabled={refreshing}
               >
                 <span className={`dot ${tone}`} />{refreshing ? "正在刷新" : summary}
-                <RefreshCw size={13} aria-hidden="true" />
+                <RefreshCw size={13} className={refreshing ? "spin" : undefined} aria-hidden="true" />
               </button>
             ) : null}
             {ssoCount > 0 ? (
@@ -236,36 +252,67 @@ export function HomeView() {
               <span>全部</span>
               <span className="seg-count">{totalApps}</span>
             </button>
-            {data.groups.map((group) => (
-              <button
-                key={group.id}
-                type="button"
-                role="tab"
-                id={`tab-${group.id}`}
-                aria-selected={activeGroup === group.id}
-                tabIndex={activeGroup === group.id ? 0 : -1}
-                className={activeGroup === group.id ? "seg-tab active" : "seg-tab"}
-                onClick={() => selectGroup(group.id)}
-              >
-                <span>{group.name}</span>
-                <span className="seg-count">{group.apps.length}</span>
-              </button>
-            ))}
+            {data.groups.map((group) => {
+              const icon = formatGroupIcon(group.icon);
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  role="tab"
+                  id={`tab-${group.id}`}
+                  aria-selected={activeGroup === group.id}
+                  tabIndex={activeGroup === group.id ? 0 : -1}
+                  className={activeGroup === group.id ? "seg-tab active" : "seg-tab"}
+                  onClick={() => selectGroup(group.id)}
+                >
+                  <span>{icon ? `${icon} ${group.name}` : group.name}</span>
+                  <span className="seg-count">{group.apps.length}</span>
+                </button>
+              );
+            })}
           </div>
-          {canEditCatalog ? <div className="seg-actions">
-            <button type="button" className="text-btn seg-action-btn" onClick={() => openGroupEditor(null)}>
-              <FolderPlus size={14} strokeWidth={1.8} aria-hidden="true" />
-              新建分组
-            </button>
-            <button
-              type="button"
-              className="inv-btn seg-action-btn"
-              onClick={() => openAppEditor({ app: null, groupId: defaultTargetGroupId })}
-            >
-              <Plus size={14} strokeWidth={2} aria-hidden="true" />
-              添加项目
-            </button>
-          </div> : null}
+          <div className="seg-actions">
+            {totalApps > 0 ? (
+              <div className="density-switch" role="group" aria-label="视图密度">
+                <button
+                  type="button"
+                  className={density === "comfort" ? "density-btn active" : "density-btn"}
+                  aria-label="舒适卡片"
+                  aria-pressed={density === "comfort"}
+                  title="舒适卡片视图"
+                  onClick={() => updateDensity("comfort")}
+                >
+                  <LayoutGrid size={14} strokeWidth={1.85} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className={density === "compact" ? "density-btn active" : "density-btn"}
+                  aria-label="紧凑视图"
+                  aria-pressed={density === "compact"}
+                  title="紧凑网格视图"
+                  onClick={() => updateDensity("compact")}
+                >
+                  <Rows3 size={14} strokeWidth={1.85} aria-hidden="true" />
+                </button>
+              </div>
+            ) : null}
+            {canEditCatalog ? (
+              <>
+                <button type="button" className="text-btn seg-action-btn" onClick={() => openGroupEditor(null)}>
+                  <FolderPlus size={14} strokeWidth={1.8} aria-hidden="true" />
+                  新建分组
+                </button>
+                <button
+                  type="button"
+                  className="inv-btn seg-action-btn"
+                  onClick={() => openAppEditor({ app: null, groupId: defaultTargetGroupId })}
+                >
+                  <Plus size={14} strokeWidth={2} aria-hidden="true" />
+                  添加项目
+                </button>
+              </>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
@@ -286,11 +333,12 @@ export function HomeView() {
                 ) : null}
               </span>
             </div>
-            <div className="bento-grid">
+            <div className={gridClass}>
               {quickApps.map(({ app, pinned }) => (
                 <AppCell
                   key={`quick-${app.id}`}
                   app={app}
+                  compact={density === "compact"}
                   pinned={pinned}
                   pinSaving={pinSaving}
                   shortcutNumber={shortcutNumberById.get(app.id)}
@@ -347,17 +395,29 @@ export function HomeView() {
                   {group.description ? <p className="group-desc">{group.description}</p> : null}
                 </div>
                 {canEditCatalog ? (
-                  <button type="button" className="link-subtle" onClick={() => openGroupEditor(group)}>
-                    <Pencil size={13} aria-hidden="true" />编辑分组
-                  </button>
+                  <span className="group-head-actions">
+                    <button
+                      type="button"
+                      className="link-subtle group-quick-add"
+                      aria-label={`在 ${group.name} 中添加项目`}
+                      title={`在「${group.name}」中添加项目`}
+                      onClick={() => openAppEditor({ app: null, groupId: group.id })}
+                    >
+                      <Plus size={13} aria-hidden="true" />添加
+                    </button>
+                    <button type="button" className="link-subtle" onClick={() => openGroupEditor(group)}>
+                      <Pencil size={13} aria-hidden="true" />编辑分组
+                    </button>
+                  </span>
                 ) : null}
               </div>
               {group.apps.length > 0 ? (
-                <div className="bento-grid">
+                <div className={gridClass}>
                   {group.shown.map((app) => (
                     <AppCell
                       key={app.id}
                       app={app}
+                      compact={density === "compact"}
                       pinned={pinnedSet.has(app.id)}
                       pinSaving={pinSaving}
                       shortcutNumber={quickApps.some((q) => q.app.id === app.id) ? undefined : shortcutNumberById.get(app.id)}
@@ -389,9 +449,11 @@ export function HomeView() {
           );
         })}
         {more && (
-          <button className="text-btn" type="button" onClick={() => setLimit((count) => count + 60)}>
-            加载更多项目
-          </button>
+          <div className="catalog-more">
+            <button className="text-btn" type="button" onClick={() => setLimit((count) => count + 60)}>
+              加载更多项目
+            </button>
+          </div>
         )}
       </main>
 
@@ -432,6 +494,7 @@ function summaryTone(
 
 function AppCell({
   app,
+  compact,
   pinned,
   pinSaving,
   shortcutNumber,
@@ -443,6 +506,7 @@ function AppCell({
   onOpenConnect,
 }: {
   app: App;
+  compact: boolean;
   pinned: boolean;
   pinSaving: boolean;
   shortcutNumber?: number;
@@ -458,9 +522,10 @@ function AppCell({
   const label = probeLabel(probe);
   const sso = appSsoLabel(app);
   const ssoTitle = app.oidcVerifiedAt ? "绑定的客户端已成功用授权码换取令牌" : undefined;
+  const iconSize = compact ? (pictorial ? 22 : 19) : (pictorial ? 30 : 25);
 
   return (
-    <div className="bento-card-wrap">
+    <div className={compact ? "bento-card-wrap is-compact" : "bento-card-wrap"}>
       <div className="bento-card">
         <a
           className="bento-card-link"
@@ -470,37 +535,63 @@ function AppCell({
           aria-label={`打开 ${app.name}`}
           onClick={onVisit}
         />
-        <div className={showProbe ? "bento-body has-probe" : "bento-body"}>
-          <div className="bento-top">
-            <span className={pictorial ? "squircle squircle-plain" : `squircle ${accentClass(app.id)}`}>
-              <AppIcon app={app} size={pictorial ? 30 : 25} />
+        {compact ? (
+          <div className="compact-row">
+            <span className={pictorial ? "squircle squircle-compact squircle-plain" : `squircle squircle-compact ${accentClass(app.id)}`}>
+              <AppIcon app={app} size={iconSize} />
             </span>
-            <span className="bento-top-right">
-              {showProbe ? (
-                <span className="bento-status" title={probeTitle(probe)}>
-                  <span className={`dot ${tone}`} />
-                  {label}
-                </span>
-              ) : null}
-              {shortcutNumber ? <kbd className="kbd-hint" aria-hidden="true">{shortcutNumber}</kbd> : null}
-            </span>
+            <div className="compact-main">
+              <div className="compact-title-line">
+                <span className="compact-name">{app.name}</span>
+                {shortcutNumber ? <kbd className="kbd-hint" aria-hidden="true">{shortcutNumber}</kbd> : null}
+              </div>
+              <div className="compact-sub-line">
+                {showProbe ? (
+                  <span className="compact-probe" title={probeTitle(probe)}>
+                    <span className={`dot ${tone}`} />
+                    <span>{label}</span>
+                  </span>
+                ) : null}
+                <span className="compact-host">{appHost(app.url)}</span>
+                {sso ? <span className="compact-sso" title={ssoTitle}>{app.oidcVerifiedAt ? "SSO" : "SSO·待"}</span> : null}
+              </div>
+            </div>
           </div>
-          <div className="bento-name">{app.name}</div>
-          {app.description ? <p className="bento-desc">{app.description}</p> : null}
-        </div>
-        <div className="bento-foot">
-          <span className="host">{appHost(app.url)}</span>
-          <span className="badges">
-            {sso ? (
-              onOpenConnect ? (
-                <button type="button" className="badge-pass" title={ssoTitle} onClick={onOpenConnect}>{sso}</button>
-              ) : <span className="badge-pass" title={ssoTitle}>{sso}</span>
-            ) : null}
-            <span className="arrow" aria-hidden="true">
-              打开{app.openInNewTab ? <ArrowUpRight size={15} /> : <ArrowRight size={15} />}
-            </span>
-          </span>
-        </div>
+        ) : (
+          <>
+            <div className={showProbe ? "bento-body has-probe" : "bento-body"}>
+              <div className="bento-top">
+                <span className={pictorial ? "squircle squircle-plain" : `squircle ${accentClass(app.id)}`}>
+                  <AppIcon app={app} size={iconSize} />
+                </span>
+                <span className="bento-top-right">
+                  {showProbe ? (
+                    <span className="bento-status" title={probeTitle(probe)}>
+                      <span className={`dot ${tone}`} />
+                      {label}
+                    </span>
+                  ) : null}
+                  {shortcutNumber ? <kbd className="kbd-hint" aria-hidden="true">{shortcutNumber}</kbd> : null}
+                </span>
+              </div>
+              <div className="bento-name">{app.name}</div>
+              {app.description ? <p className="bento-desc">{app.description}</p> : null}
+            </div>
+            <div className="bento-foot">
+              <span className="host">{appHost(app.url)}</span>
+              <span className="badges">
+                {sso ? (
+                  onOpenConnect ? (
+                    <button type="button" className="badge-pass" title={ssoTitle} onClick={onOpenConnect}>{sso}</button>
+                  ) : <span className="badge-pass" title={ssoTitle}>{sso}</span>
+                ) : null}
+                <span className="arrow" aria-hidden="true">
+                  打开{app.openInNewTab ? <ArrowUpRight size={15} /> : <ArrowRight size={15} />}
+                </span>
+              </span>
+            </div>
+          </>
+        )}
       </div>
       <div className="card-tools">
         {onEdit ? (
@@ -511,7 +602,7 @@ function AppCell({
             title="编辑"
             onClick={onEdit}
           >
-            <Pencil size={14} strokeWidth={2} />
+            <Pencil size={13} strokeWidth={2} />
           </button>
         ) : null}
         <button
@@ -523,7 +614,7 @@ function AppCell({
           title={pinned ? "取消置顶" : "置顶到常用"}
           onClick={onTogglePin}
         >
-          <Pin size={14} strokeWidth={2} />
+          <Pin size={13} strokeWidth={2} className={pinned ? "pin-filled" : undefined} />
         </button>
       </div>
     </div>

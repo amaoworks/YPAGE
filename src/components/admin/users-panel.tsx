@@ -4,9 +4,11 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { KeyRound, Pencil, Plus, RefreshCw, Trash2, Users } from "lucide-react";
 import { apiSend } from "@/lib/client/api";
 import type { Directory, DirectoryGroup, DirectoryUser } from "@/lib/portal-types";
+import { monogram } from "@/lib/view";
 import { AccountForm } from "@/components/account-form";
 import { Field } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
+import { PasswordInput } from "@/components/ui/password-input";
 import { usePortal } from "@/components/shell";
 import type { ConfirmState } from "./confirm-dialog";
 
@@ -75,6 +77,7 @@ export function UsersPanel({
         ...current,
         users: current.users.map((item) => item.username === user.username ? { ...item, canEditCatalog } : item),
       }));
+      notify(`已更新「${user.username}」的目录权限`, { tone: "success" });
     } catch (caught) {
       notify(caught instanceof Error ? caught.message : "无法更新目录权限", { tone: "error" });
     } finally {
@@ -152,7 +155,7 @@ export function UsersPanel({
             <p className="kicker">为 {data.oidc.brandName} 账号分配用户组、重置密码或移除成员</p>
           </div>
           <button type="button" className="text-btn" disabled={loading} onClick={() => void loadUsers()}>
-            <RefreshCw size={13} strokeWidth={1.8} />
+            <RefreshCw size={13} strokeWidth={1.8} className={loading ? "spin" : undefined} />
             <span>{loading ? "加载中…" : "刷新"}</span>
           </button>
         </div>
@@ -169,23 +172,29 @@ export function UsersPanel({
           <div className="user-list">
             {users.map((user) => (
               <div key={user.username} className="user-row">
-                <div className="user-row-meta">
-                  <span className="user-row-name">
-                    <strong>{user.username}</strong>
-                    {user.isOwner ? <span className="badge-pass">管理员</span> : null}
+                <div className="user-row-lead">
+                  <span className={user.isOwner ? "user-avatar is-owner" : "user-avatar"} aria-hidden="true">
+                    {monogram(user.username)}
                   </span>
-                  {user.email ? <span className="domain">{user.email}</span> : null}
-                  {user.groupIds.length > 0 ? (
-                    <div className="user-group-tags" aria-label="所属用户组">
-                      {groups.filter((group) => user.groupIds.includes(group.id)).map((group) => (
-                        <span className="tag-mono" key={group.id}>{group.name}</span>
-                      ))}
-                    </div>
-                  ) : null}
+                  <div className="user-row-meta">
+                    <span className="user-row-name">
+                      <strong>{user.username}</strong>
+                      {user.isOwner ? <span className="badge-pass">管理员</span> : null}
+                    </span>
+                    {user.email ? <span className="domain">{user.email}</span> : null}
+                    {user.groupIds.length > 0 ? (
+                      <div className="user-group-tags" aria-label="所属用户组">
+                        {groups.filter((group) => user.groupIds.includes(group.id)).map((group) => (
+                          <span className="tag-mono" key={group.id}>{group.name}</span>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
                 <div className="section-actions">
                   {!user.isOwner ? (
                     <select
+                      className="select-sm"
                       aria-label={`${user.username} 的目录权限`}
                       value={user.canEditCatalog ? "editor" : "viewer"}
                       disabled={loading || changingRole}
@@ -311,11 +320,11 @@ export function UsersPanel({
             <p>为用户「{resetTarget}」设置新的登录密码（至少 8 位）。</p>
             <div className="modal-field">
               <Field label="新密码">
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   minLength={8}
                   maxLength={256}
+                  autoFocus
                   autoComplete="new-password"
                   value={newPassword}
                   onChange={(event) => setNewPassword(event.target.value)}

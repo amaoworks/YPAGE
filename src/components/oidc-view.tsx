@@ -276,8 +276,8 @@ export function OidcView({ clients, initialAppId }: { clients: ClientSummary[] |
 
             {registered.length === 0 ? (
               <div className="oidc-empty-card">
-                <span className="empty-emblem" aria-hidden="true">
-                  <ShieldCheck size={20} strokeWidth={1.7} />
+                <span className="oidc-empty-icon" aria-hidden="true">
+                  <ShieldCheck size={22} strokeWidth={1.8} />
                 </span>
                 <h3>还没有接入任何业务应用</h3>
                 <p>注册一个客户端并填写回调地址，随后即可一键复制环境变量或框架配置代码完成 SSO 对接。</p>
@@ -321,15 +321,22 @@ export function OidcView({ clients, initialAppId }: { clients: ClientSummary[] |
                     },
                   ];
                   const initialChar = (client.name.trim()[0] || "A").toUpperCase();
+                  const isHighlighted = initialClient?.clientId === client.clientId;
                   return (
-                    <article key={client.clientId} className="oidc-client-card">
+                    <article
+                      key={client.clientId}
+                      className={isHighlighted ? "oidc-client-card is-highlighted" : "oidc-client-card"}
+                    >
                       <div className="oidc-client-top">
                         <div className="oidc-client-identity">
                           <span className="oidc-client-avatar" aria-hidden="true">{initialChar}</span>
                           <div className="oidc-client-title-wrap">
                             <div className="oidc-client-title-row">
                               <h3>{client.name}</h3>
-                              <span className="tag-mono">{client.verifiedAt ? "已验证" : "待验证"}</span>
+                              <span className="tag-mono">
+                                <span className={`dot ${client.verifiedAt ? "online" : "degraded"}`} />
+                                {client.verifiedAt ? "已验证" : "待验证"}
+                              </span>
                               {app ? <span className="tag-mono">导航项目 · {app.name}</span> : null}
                               {client.allowedGroupIds !== null ? (
                                 <span className="tag-mono">限 {["初始化管理员", ...accessGroups.map(({ name }) => name)].join("、")}</span>
@@ -834,9 +841,18 @@ function CredentialsModal({
               <div className="code-head">
                 <span>{snippetTabs.find((t) => t.id === activeTab)?.label}</span>
                 {activeTab === "env" ? (
-                  <button type="button" className="text-btn" onClick={() => void withSecret((value) =>
-                    onCopy("modal-env", buildSnippet("env", oidc, client, value), "含密钥的 .env"))}>
-                    {copiedKey === "modal-env" ? "已复制" : "复制含密钥的配置"}
+                  <button
+                    type="button"
+                    className="text-btn oidc-copy-btn"
+                    onClick={() => void withSecret((value) =>
+                      onCopy("modal-env", buildSnippet("env", oidc, client, value), "含密钥的 .env"))}
+                  >
+                    {copiedKey === "modal-env" ? (
+                      <Check size={13} strokeWidth={2.2} aria-hidden="true" />
+                    ) : (
+                      <Copy size={13} strokeWidth={1.8} aria-hidden="true" />
+                    )}
+                    <span>{copiedKey === "modal-env" ? "已复制" : "复制含密钥的配置"}</span>
                   </button>
                 ) : <CopyButton copied={copiedKey === `modal-code-${activeTab}`} onClick={() => onCopy(`modal-code-${activeTab}`, snippet)} />}
               </div>

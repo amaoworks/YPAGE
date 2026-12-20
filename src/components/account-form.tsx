@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { apiSend } from "@/lib/client/api";
 import { Field } from "@/components/ui/field";
+import { PasswordInput } from "@/components/ui/password-input";
 
 type SetupProps = {
   site?: string;
@@ -116,9 +117,8 @@ export function AccountForm({
           />
         </Field>
         <Field label="密码" hint="至少 8 个字符。">
-          <input
+          <PasswordInput
             name="password"
-            type="password"
             required
             minLength={8}
             maxLength={256}
@@ -136,7 +136,7 @@ export function AccountForm({
             {status.text}
           </p>
         ) : null}
-        <button type="submit" className="inv-btn" disabled={busy}>
+        <button type="submit" className={setup ? "inv-btn auth-submit" : "inv-btn"} disabled={busy}>
           {busy ? "正在保存…" : setup ? "完成初始化" : "创建账号"}
         </button>
       </form>

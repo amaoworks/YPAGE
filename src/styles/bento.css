@@ -55,23 +55,34 @@
   align-items: center;
   gap: 12px;
   width: min(100%, 700px);
-  min-height: 60px;
-  margin-top: 32px;
+  min-height: 58px;
+  margin-top: 30px;
   padding: 0 18px 0 22px;
   border-radius: 19px;
   border: 1px solid var(--glass-edge);
   background: var(--surface);
   backdrop-filter: blur(22px);
-  box-shadow: var(--shadow-float);
+  box-shadow: var(--specular), var(--shadow-float);
   color: var(--ink-muted);
   font-size: 15px;
   text-align: left;
-  transition: background-color 0.18s, border-color 0.18s;
+  transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.hero-search-icon {
+  flex: none;
+  transition: color 0.18s ease, transform 0.18s ease;
 }
 
 .hero-search:hover {
   background: var(--surface-hover);
   border-color: var(--accent-line);
+  transform: translateY(-1px);
+}
+
+.hero-search:hover .hero-search-icon {
+  color: var(--accent);
+  transform: scale(1.04);
 }
 
 .hero-search kbd {
@@ -116,11 +127,42 @@
 
 .seg-actions {
   display: flex;
-  gap: 9px;
+  align-items: center;
+  gap: 8px;
   flex: none;
 }
 
 .seg-action-btn { min-height: 36px; }
+
+.density-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface-solid) 74%, transparent);
+  box-shadow: var(--specular);
+}
+
+.density-btn {
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-muted);
+  display: inline-grid;
+  place-items: center;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.density-btn:hover { color: var(--ink); }
+.density-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
 
 .seg-tabs {
   display: inline-flex;
@@ -128,7 +170,11 @@
   max-width: 100%;
   min-width: 0;
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+
+.seg-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .seg-tab {
@@ -224,6 +270,13 @@
   color: var(--ink-muted);
   font: 13px/1.5 var(--font-sans);
 }
+.group-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
 .group-head .link-subtle {
   display: inline-flex;
   align-items: center;
@@ -231,6 +284,12 @@
   min-height: 30px;
   padding: 0 7px;
   white-space: nowrap;
+}
+
+.catalog-more {
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
 }
 
 .group-head-meta {
@@ -328,8 +387,13 @@
 .bento-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-  gap: 16px;
+  gap: 15px;
   min-width: 0;
+}
+
+.bento-grid.bento-grid-compact {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 242px), 1fr));
+  gap: 11px;
 }
 
 .bento-card-wrap {
@@ -341,13 +405,13 @@
 .bento-card {
   position: relative;
   flex: 1;
-  min-height: 206px;
+  min-height: 176px;
   min-width: 0;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 20px;
-  padding: 21px;
+  gap: 16px;
+  padding: 18px 20px;
   border-radius: var(--radius-xl);
   border: 1px solid var(--glass-edge);
   background: var(--surface);
@@ -358,11 +422,19 @@
   transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s ease, background-color 0.18s ease, border-color 0.18s ease;
 }
 
+.bento-card-wrap.is-compact .bento-card {
+  min-height: 68px;
+  padding: 12px 14px;
+  gap: 10px;
+  border-radius: 16px;
+  justify-content: center;
+}
+
 .bento-card-wrap:hover .bento-card {
   transform: translateY(-2px);
   background: var(--surface-hover);
   border-color: var(--accent-line);
-  box-shadow: var(--shadow-hover);
+  box-shadow: var(--specular), var(--shadow-hover);
 }
 
 .bento-card-link:focus-visible { outline-offset: -3px; }
@@ -382,19 +454,25 @@
 
 .card-tools {
   position: absolute;
-  top: 18px;
-  right: 16px;
+  top: 16px;
+  right: 15px;
   z-index: 3;
   display: flex;
   gap: 4px;
 }
 
+.bento-card-wrap.is-compact .card-tools {
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+}
+
 .pin-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   border: 1px solid var(--line);
-  background: var(--surface-solid);
+  background: color-mix(in srgb, var(--surface-solid) 88%, transparent);
   box-shadow: var(--specular), 0 1px 2px var(--line-soft);
   color: var(--ink-muted);
   display: inline-flex;
@@ -402,6 +480,11 @@
   justify-content: center;
   opacity: 0;
   transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.pin-filled {
+  fill: currentColor;
+  transform: rotate(-18deg);
 }
 
 .bento-card-wrap:hover .pin-btn,
@@ -425,11 +508,89 @@
 .bento-card-wrap:hover .bento-top-right,
 .bento-card-wrap:focus-within .bento-top-right,
 .bento-card-wrap:has(.pin-btn.active) .bento-top-right {
-  padding-right: 70px;
+  padding-right: 62px;
 }
 
 .bento-card-wrap:not(:has(.card-tools :nth-child(2))):is(:hover, :focus-within, :has(.pin-btn.active)) .bento-top-right {
-  padding-right: 36px;
+  padding-right: 32px;
+}
+
+.compact-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.compact-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: padding-right 0.15s ease;
+}
+
+.bento-card-wrap.is-compact:is(:hover, :focus-within, :has(.pin-btn.active)) .compact-main {
+  padding-right: 60px;
+}
+
+.bento-card-wrap.is-compact:not(:has(.card-tools :nth-child(2))):is(:hover, :focus-within, :has(.pin-btn.active)) .compact-main {
+  padding-right: 30px;
+}
+
+.compact-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.compact-name {
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.compact-sub-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.compact-host {
+  font-family: var(--font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.compact-probe {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--font-mono);
+  flex: none;
+  pointer-events: auto;
+}
+
+.compact-sso {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 650;
 }
 
 .bento-top-right {
@@ -449,14 +610,26 @@
 .bento-top { align-items: flex-start; }
 
 .squircle {
-  width: 54px;
-  height: 54px;
-  border-radius: 16px;
+  width: 50px;
+  height: 50px;
+  border-radius: 15px;
   display: grid;
   place-items: center;
   flex: none;
   background: color-mix(in srgb, currentColor 10%, var(--surface-solid));
   box-shadow: var(--specular), 0 2px 5px var(--shade);
+}
+
+.squircle-compact {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+
+.squircle-sm {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
 }
 
 .squircle-plain { background: var(--surface-solid); }
@@ -468,7 +641,6 @@
 .t-plum { color: var(--tint-plum-fg); }
 
 .squircle .app-icon { border-radius: 6px; }
-.squircle .icon-fallback { border-color: var(--line-strong); background: transparent; }
 
 .bento-status { pointer-events: auto; }
 
@@ -530,8 +702,8 @@ button.badge-pass:hover {
 }
 
 .bento-name {
-  margin-top: 17px;
-  font-size: 17px;
+  margin-top: 14px;
+  font-size: 16.5px;
   font-weight: 660;
   letter-spacing: -0.02em;
   overflow: hidden;
@@ -542,8 +714,8 @@ button.badge-pass:hover {
 .bento-desc {
   margin: 4px 0 0;
   color: var(--ink-muted);
-  font-size: 14px;
-  line-height: 1.55;
+  font-size: 13.5px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -576,6 +748,14 @@ button.badge-pass:hover {
   color: var(--accent);
 }
 
+.arrow svg {
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.bento-card-wrap:hover .arrow svg {
+  transform: translate(1.5px, -1px);
+}
+
 .foot-link:hover { color: var(--accent); }
 
 .badges { display: inline-flex; align-items: center; gap: 6px; flex: none; }
@@ -605,8 +785,7 @@ button.badge-pass:hover {
   box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--status-offline) 22%, transparent);
 }
 
-.app-icon,
-.icon-fallback {
+.app-icon {
   width: 18px;
   height: 18px;
   max-width: none;
@@ -614,7 +793,28 @@ button.badge-pass:hover {
   object-fit: contain;
   display: block;
 }
-.icon-fallback { border: 1px solid var(--line); border-radius: 4px; }
+
+.icon-fallback {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  color: var(--accent);
+  font-family: var(--font-sans);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  user-select: none;
+}
+
+.squircle:not(.squircle-plain) .icon-fallback {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  border-color: color-mix(in srgb, currentColor 26%, transparent);
+  color: currentColor;
+}
+
 .emoji-icon { line-height: 1; flex: none; }
 
 .foot-strip {
@@ -637,9 +837,21 @@ button.badge-pass:hover {
 }
 
 @media (hover: none) and (pointer: coarse) {
-  .pin-btn { opacity: 0.78; }
-  .bento-top-right { padding-right: 70px; }
-  .bento-card-wrap:not(:has(.card-tools :nth-child(2))) .bento-top-right { padding-right: 36px; }
+  .pin-btn {
+    opacity: 0.72;
+    background: color-mix(in srgb, var(--surface-solid) 45%, transparent);
+    border-color: transparent;
+    box-shadow: none;
+  }
+  .pin-btn.active {
+    opacity: 1;
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+  }
+  .bento-top-right { padding-right: 62px; }
+  .bento-card-wrap:not(:has(.card-tools :nth-child(2))) .bento-top-right { padding-right: 32px; }
+  .bento-card-wrap.is-compact .compact-main { padding-right: 60px; }
+  .bento-card-wrap.is-compact:not(:has(.card-tools :nth-child(2))) .compact-main { padding-right: 30px; }
   .kbd-hint, .desktop-hint { display: none; }
 }
 
@@ -656,35 +868,35 @@ button.badge-pass:hover {
   .empty-title { font-size: 20px; }
   .empty-actions { gap: 8px; }
   .empty-actions > * { padding: 0 12px; }
-  .kbd-hint, .desktop-hint { display: none; }
+  .kbd-hint, .desktop-hint, .group-head .group-quick-add { display: none; }
   .group-head-lead .group-desc { flex-basis: 100%; }
   .bento-grid { gap: 12px; }
-  .bento-card {
+  .bento-card-wrap:not(.is-compact) .bento-card {
     min-height: auto;
     padding: 16px;
     gap: 14px;
     border-radius: 18px;
   }
-  .bento-body {
+  .bento-card-wrap:not(.is-compact) .bento-body {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
     column-gap: 12px;
   }
-  .bento-top { display: contents; }
-  .bento-top .squircle {
+  .bento-card-wrap:not(.is-compact) .bento-top { display: contents; }
+  .bento-card-wrap:not(.is-compact) .bento-top .squircle {
     grid-area: 1 / 1 / 3;
     width: 46px;
     height: 46px;
     border-radius: 13px;
   }
-  .bento-name { grid-area: 1 / 2; margin: 0 72px 0 0; font-size: 16px; }
-  .bento-desc { grid-area: 2 / 2; font-size: 13px; margin: 0 72px 0 0; }
-  .bento-card-wrap:not(:has(.card-tools :nth-child(2))) :is(.bento-name, .bento-desc) { margin-right: 38px; }
-  .bento-body:not(:has(.bento-desc, .bento-status)) .bento-name { grid-row: 1 / 3; }
-  .bento-card-wrap .bento-body .bento-top-right { grid-area: 2 / 2; padding-right: 0; }
-  .bento-body:not(.has-probe) .bento-top-right { display: none; }
-  .bento-body.has-probe .bento-desc { grid-area: 3 / 1 / auto / 3; margin: 10px 0 0; }
-  .card-tools { top: 19px; right: 12px; }
+  .bento-card-wrap:not(.is-compact) .bento-name { grid-area: 1 / 2; margin: 0 64px 0 0; font-size: 16px; }
+  .bento-card-wrap:not(.is-compact) .bento-desc { grid-area: 2 / 2; font-size: 13px; margin: 0 64px 0 0; }
+  .bento-card-wrap:not(.is-compact):not(:has(.card-tools :nth-child(2))) :is(.bento-name, .bento-desc) { margin-right: 34px; }
+  .bento-card-wrap:not(.is-compact) .bento-body:not(:has(.bento-desc, .bento-status)) .bento-name { grid-row: 1 / 3; }
+  .bento-card-wrap:not(.is-compact) .bento-body .bento-top-right { grid-area: 2 / 2; padding-right: 0; }
+  .bento-card-wrap:not(.is-compact) .bento-body:not(.has-probe) .bento-top-right { display: none; }
+  .bento-card-wrap:not(.is-compact) .bento-body.has-probe .bento-desc { grid-area: 3 / 1 / auto / 3; margin: 10px 0 0; }
+  .bento-card-wrap:not(.is-compact) .card-tools { top: 18px; right: 12px; }
   .pin-btn { opacity: 1; background: transparent; box-shadow: none; border-color: transparent; }
 }

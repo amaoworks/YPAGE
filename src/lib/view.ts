@@ -2,6 +2,27 @@ import type { Probe, PortalUser, PublicOidc } from "@/lib/portal-types";
 
 export const slowProbeMs = 800;
 
+const accents = ["t-terracotta", "t-sage", "t-ochre", "t-slate", "t-ocean", "t-plum"] as const;
+
+export function accentClass(key: string): string {
+  let hash = 0;
+  for (let index = 0; index < key.length; index += 1) hash = (hash * 31 + key.charCodeAt(index)) >>> 0;
+  return accents[hash % accents.length];
+}
+
+export function monogram(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return "Y";
+  if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
+    for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(trimmed)) {
+      if (/\p{L}|\p{N}/u.test(segment)) return segment.toUpperCase();
+    }
+    const first = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(trimmed)][0]?.segment;
+    if (first) return first.toUpperCase();
+  }
+  return ([...trimmed][0] ?? "Y").toUpperCase();
+}
+
 export function displayName(user: PortalUser): string {
   return user.username || user.name || "USER";
 }

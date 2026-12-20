@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, type KeyboardEvent } from "react";
-import type { App } from "@/lib/db/schema";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { FolderPlus, Plus, Search, X } from "lucide-react";
 import { apiSend } from "@/lib/client/api";
-import type { PortalGroup } from "@/lib/portal-types";
+import { searchApps } from "@/lib/search";
 import { useCatalogEditor } from "@/components/catalog-editors";
 import { usePortal } from "@/components/portal-context";
 import { BackupPanel } from "./backup-panel";
@@ -36,6 +36,8 @@ export function AdminView({
   const [activeTab, setActiveTab] = useState<AdminTab>(() => validTab(initialTab));
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [filterQuery, setFilterQuery] = useState("");
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
   const dnd = useDragReorder();
 
   useEffect(() => {
@@ -65,6 +67,15 @@ export function AdminView({
     event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[nextIndex]?.focus();
   }
 
+  function toggleCollapse(groupId: string) {
+    setCollapsedIds((current) => {
+      const next = new Set(current);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
+  }
+
   async function setHealthCheck(id: string, healthCheckEnabled: boolean) {
     setPendingKey(id);
     const body = { healthCheckEnabled };
@@ -85,6 +96,28 @@ export function AdminView({
     }
   }
 
+  const totalApps = useMemo(
+    () => data.groups.reduce((sum, group) => sum + group.apps.length, 0),
+    [data.groups],
+  );
+  const trimmedFilter = filterQuery.trim();
+  const isFiltering = trimmedFilter.length > 0;
+  const visibleGroups = useMemo(() => {
+    if (!isFiltering) return data.groups;
+    const matchedAppIds = new Set(searchApps(data.groups, trimmedFilter).map((hit) => hit.appId));
+    const lower = trimmedFilter.toLowerCase();
+    return data.groups
+      .map((group) => {
+        if (group.name.toLowerCase().includes(lower)) return group;
+        return { ...group, apps: group.apps.filter((app) => matchedAppIds.has(app.id)) };
+      })
+      .filter((group) => group.apps.length > 0 || group.name.toLowerCase().includes(lower));
+  }, [data.groups, isFiltering, trimmedFilter]);
+  const matchedAppCount = useMemo(
+    () => visibleGroups.reduce((sum, group) => sum + group.apps.length, 0),
+    [visibleGroups],
+  );
+
   if (!data.access.canEditCatalog) return <p className="page hint">当前账号拥有目录查看权限。</p>;
   const firstGroup = data.groups[0];
 
@@ -99,6 +132,7 @@ export function AdminView({
           {activeTab === "catalog" ? (
             <div className="h-controls">
               <button type="button" className="text-btn" onClick={() => openGroupEditor(null)}>
+                <FolderPlus size={14} strokeWidth={1.8} aria-hidden="true" />
                 新建分组
               </button>
               <button
@@ -108,6 +142,7 @@ export function AdminView({
                 title={!firstGroup ? "请先创建一个分组" : undefined}
                 onClick={() => firstGroup && openAppEditor({ app: null, groupId: firstGroup.id })}
               >
+                <Plus size={14} strokeWidth={2} aria-hidden="true" />
                 添加项目
               </button>
             </div>
@@ -142,14 +177,57 @@ export function AdminView({
                   </button>
                 </div>
               </div>
+            ) : (
+              <div className="admin-filter-bar">
+                <div className="admin-filter-input">
+                  <Search size={15} strokeWidth={1.8} aria-hidden="true" />
+                  <input
+                    type="search"
+                    value={filterQuery}
+                    placeholder="筛选项目名称、域名或拼音…"
+                    aria-label="筛选导航项目"
+                    onChange={(event) => setFilterQuery(event.target.value)}
+                  />
+                  {isFiltering ? (
+                    <button
+                      type="button"
+                      className="link-subtle"
+                      aria-label="清除筛选"
+                      onClick={() => setFilterQuery("")}
+                    >
+                      <X size={13} aria-hidden="true" />
+                      清除
+                    </button>
+                  ) : null}
+                </div>
+                <span className="admin-filter-stat">
+                  {isFiltering
+                    ? `匹配 ${matchedAppCount} / ${totalApps} 个项目（筛选时暂停排序）`
+                    : `共 ${data.groups.length} 个分组 · ${totalApps} 个项目`}
+                </span>
+              </div>
+            )}
+
+            {isFiltering && visibleGroups.length === 0 ? (
+              <div className="group-block">
+                <div className="group-empty">
+                  <span>没有找到与「{trimmedFilter}」匹配的分组或项目。</span>
+                  <button type="button" className="text-btn" onClick={() => setFilterQuery("")}>
+                    清除筛选
+                  </button>
+                </div>
+              </div>
             ) : null}
 
-            {data.groups.map((group, groupIndex) => (
+            {visibleGroups.map((group, groupIndex) => (
               <GroupBlock
                 key={group.id}
                 group={group}
                 groupIndex={groupIndex}
                 allGroups={data.groups}
+                isFiltering={isFiltering}
+                collapsed={!isFiltering && collapsedIds.has(group.id)}
+                onToggleCollapse={() => toggleCollapse(group.id)}
                 showHealthStatus={data.settings.showHealthStatus}
                 statuses={statuses}
                 pendingKey={pendingKey}
@@ -173,7 +251,7 @@ export function AdminView({
               />
             ))}
 
-            {dnd.drag?.kind === "group" ? (
+            {!isFiltering && dnd.drag?.kind === "group" ? (
               <div
                 className={dnd.over?.kind === "group" && dnd.over.beforeId === null ? "drop-end active" : "drop-end"}
                 onDragOver={(event) => {

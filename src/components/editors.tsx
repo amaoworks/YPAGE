@@ -7,7 +7,7 @@ import type { App, Group } from "@/lib/db/schema";
 import { apiSend } from "@/lib/client/api";
 import type { PortalGroup } from "@/lib/portal-types";
 import { CallbackSelect } from "@/components/ui/callback-select";
-import { type CallbackPreset, appSsoLabel, isHttpUrl, suggestCallbackUrl, toIconName } from "@/lib/view";
+import { type CallbackPreset, accentClass, appSsoLabel, isHttpUrl, suggestCallbackUrl, toIconName } from "@/lib/view";
 import { AppIcon, isKnownLucideIcon } from "@/components/app-icon";
 import { Field } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
@@ -227,6 +227,11 @@ export function AppEditor({
     iconType: draft.iconType,
     iconValue: draft.iconType === "image" ? debouncedIconValue : draft.iconValue,
   };
+  const previewPictorial = draft.iconType === "favicon" || draft.iconType === "image";
+  const previewSquircleClass = previewPictorial
+    ? "squircle squircle-sm squircle-plain"
+    : `squircle squircle-sm ${accentClass(app?.id ?? (draft.name.trim() || "preview"))}`;
+  const lucidePresets = ["book-open", "terminal", "database", "server", "hard-drive", "shield", "globe"];
   const lucideUnknown =
     draft.iconType === "lucide" && Boolean(draft.iconValue.trim()) && !isKnownLucideIcon(draft.iconValue);
   const iconPlaceholder =
@@ -458,37 +463,50 @@ export function AppEditor({
               </select>
             </Field>
             {draft.iconType !== "favicon" ? (
-              <Field label="图标值" hint={iconHint}>
-                <input
-                  value={draft.iconValue}
-                  maxLength={2048}
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder={iconPlaceholder}
-                  onChange={(event) => update("iconValue", event.target.value)}
-                />
+              <Field
+                label="图标值"
+                hint={lucideUnknown ? `未找到图标「${toIconName(draft.iconValue) || draft.iconValue.trim()}」` : iconHint}
+              >
+                <div className="icon-input-row">
+                  <span className={previewSquircleClass} title="卡片图标实时预览">
+                    <AppIcon app={preview} size={previewPictorial ? 22 : 19} />
+                  </span>
+                  <input
+                    value={draft.iconValue}
+                    maxLength={2048}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={iconPlaceholder}
+                    onChange={(event) => update("iconValue", event.target.value)}
+                  />
+                </div>
               </Field>
             ) : (
               <div className="field">
                 <span>实时预览</span>
                 <div className="icon-preview">
-                  <AppIcon app={preview} />
+                  <span className={previewSquircleClass} aria-hidden="true">
+                    <AppIcon app={preview} size={22} />
+                  </span>
                   <span>自动解析站点图标</span>
                 </div>
               </div>
             )}
           </div>
 
-          {draft.iconType !== "favicon" ? (
-            <div className="icon-preview">
-              <AppIcon app={preview} />
-              <span>
-                {lucideUnknown
-                  ? `未找到图标「${toIconName(draft.iconValue) || draft.iconValue.trim()}」`
-                  : draft.iconType === "lucide" && draft.iconValue.trim()
-                    ? `图标预览 · ${toIconName(draft.iconValue)}`
-                    : "图标预览"}
-              </span>
+          {draft.iconType === "lucide" ? (
+            <div className="icon-quick-picks" aria-label="常用 Lucide 图标">
+              {lucidePresets.map((presetIcon) => (
+                <button
+                  key={presetIcon}
+                  type="button"
+                  className={toIconName(draft.iconValue) === presetIcon ? "icon-pick-chip active" : "icon-pick-chip"}
+                  onClick={() => update("iconValue", presetIcon)}
+                >
+                  <AppIcon app={{ ...preview, iconType: "lucide", iconValue: presetIcon }} size={13} />
+                  <span>{presetIcon}</span>
+                </button>
+              ))}
             </div>
           ) : null}
 

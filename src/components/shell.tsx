@@ -8,9 +8,23 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
-import { Cable, ChevronDown, LayoutGrid, Menu, Search, Settings2, X } from "lucide-react";
+import {
+  AlertCircle,
+  Cable,
+  CheckCircle2,
+  ChevronDown,
+  Info,
+  LayoutGrid,
+  LogOut,
+  Menu,
+  Search,
+  Settings2,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import { apiSend } from "@/lib/client/api";
 import type { PortalData, PortalPreferences, Probe, StatusPayload, StatusPhase } from "@/lib/portal-types";
 import type { PreferenceInput } from "@/lib/preferences";
@@ -97,10 +111,17 @@ export function Shell({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [shortcut, setShortcut] = useState("Ctrl K");
   const toastId = useRef(0);
   const toastTimers = useRef<Map<number, number>>(new Map());
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuPopRef = useRef<HTMLDivElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (/Mac|iPhone|iPad|iPod/i.test(navigator.platform) || /Mac OS X/.test(navigator.userAgent)) setShortcut("⌘ K");
+  }, []);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -276,7 +297,10 @@ export function Shell({
       if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMenuOpen(false);
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        menuTriggerRef.current?.focus();
+      }
     };
     window.addEventListener("mousedown", onPointer);
     window.addEventListener("keydown", onKey);
@@ -301,6 +325,19 @@ export function Shell({
       window.removeEventListener("keydown", onKey);
     };
   }, [mobileMenuOpen]);
+
+  function handleUserMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const items = Array.from(menuPopRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
+    if (!items.length) return;
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      items[(current + 1) % items.length]?.focus();
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      items[(current - 1 + items.length) % items.length]?.focus();
+    }
+  }
 
   async function logout() {
     setMenuOpen(false);
@@ -327,6 +364,13 @@ export function Shell({
   }
 
   const name = displayName(data.user);
+  const roleLabel = data.access.isOwner
+    ? "管理员"
+    : data.access.canManageSite
+      ? "站点管理"
+      : data.access.canEditCatalog
+        ? "编辑者"
+        : "只读";
 
   return (
     <PortalContext.Provider value={value}>
@@ -353,36 +397,53 @@ export function Shell({
             </nav>
             <button
               type="button"
-              className="nav-link icon-only nav-search"
+              className="nav-link nav-search"
               aria-label="搜索应用"
               aria-keyshortcuts="Control+K Meta+K /"
               onClick={() => setSearchOpen(true)}
             >
-              <Search size={18} strokeWidth={1.8} aria-hidden="true" />
+              <Search size={16} strokeWidth={1.85} aria-hidden="true" />
+              <span className="nav-search-label" aria-hidden="true">搜索…</span>
+              <kbd className="nav-search-kbd" aria-hidden="true">{shortcut}</kbd>
             </button>
             <ThemeToggle initialTheme={initialTheme} defaultTheme={data.settings.defaultTheme} />
             <div className="user-menu desktop-only" ref={menuRef}>
               <button
+                ref={menuTriggerRef}
                 type="button"
                 className={menuOpen ? "nav-link active" : "nav-link"}
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
                 onClick={() => setMenuOpen((open) => !open)}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    setMenuOpen(true);
+                    window.requestAnimationFrame(() => {
+                      menuPopRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+                    });
+                  }
+                }}
               >
                 <span className="avatar" aria-hidden="true">{Array.from(name)[0].toUpperCase()}</span>
                 <span className="sr-only">{name}</span>
                 <ChevronDown size={14} aria-hidden="true" />
               </button>
               {menuOpen ? (
-                <div className="user-pop" role="menu">
+                <div className="user-pop" role="menu" ref={menuPopRef} onKeyDown={handleUserMenuKeyDown}>
                   <div className="user-pop-meta">
-                    <p className="user-pop-name">{data.user.name}</p>
+                    <div className="user-pop-title">
+                      <p className="user-pop-name">{data.user.name}</p>
+                      <span className="user-role-tag">{roleLabel}</span>
+                    </div>
                     {data.user.email ? <p className="user-pop-sub">{data.user.email}</p> : null}
                   </div>
                   <button type="button" className="text-btn" role="menuitem" onClick={openPreferences}>
+                    <SlidersHorizontal size={14} strokeWidth={1.8} aria-hidden="true" />
                     个人偏好
                   </button>
-                  <button type="button" className="text-btn" role="menuitem" onClick={() => void logout()}>
+                  <button type="button" className="text-btn danger-btn" role="menuitem" onClick={() => void logout()}>
+                    <LogOut size={14} strokeWidth={1.8} aria-hidden="true" />
                     退出登录
                   </button>
                 </div>
@@ -417,13 +478,18 @@ export function Shell({
               </div>
               <div className="mobile-drawer-foot">
                 <div className="user-pop-meta">
-                  <p className="user-pop-name">{data.user.name}</p>
+                  <div className="user-pop-title">
+                    <p className="user-pop-name">{data.user.name}</p>
+                    <span className="user-role-tag">{roleLabel}</span>
+                  </div>
                   {data.user.email ? <p className="user-pop-sub">{data.user.email}</p> : null}
                 </div>
                 <button type="button" className="text-btn" role="menuitem" onClick={openPreferences}>
+                  <SlidersHorizontal size={14} strokeWidth={1.8} aria-hidden="true" />
                   个人偏好
                 </button>
                 <button type="button" className="text-btn danger-btn" role="menuitem" onClick={() => void logout()}>
+                  <LogOut size={14} strokeWidth={1.8} aria-hidden="true" />
                   退出登录
                 </button>
               </div>
@@ -437,20 +503,39 @@ export function Shell({
       <div className="toasts" aria-live="polite">
         {toasts.map((toast) => (
           <div key={toast.id} className={`toast toast-${toast.tone}`} role="status">
-            <span>{toast.message}</span>
-            {toast.action ? (
+            <span className="toast-lead">
+              {toast.tone === "success" ? (
+                <CheckCircle2 size={16} strokeWidth={2} className="toast-icon" aria-hidden="true" />
+              ) : toast.tone === "error" ? (
+                <AlertCircle size={16} strokeWidth={2} className="toast-icon" aria-hidden="true" />
+              ) : (
+                <Info size={16} strokeWidth={2} className="toast-icon" aria-hidden="true" />
+              )}
+              <span>{toast.message}</span>
+            </span>
+            <span className="toast-actions">
+              {toast.action ? (
+                <button
+                  type="button"
+                  className="toast-action"
+                  onClick={() => {
+                    const action = toast.action;
+                    dismissToast(toast.id);
+                    action?.onClick();
+                  }}
+                >
+                  {toast.action.label}
+                </button>
+              ) : null}
               <button
                 type="button"
-                className="toast-action"
-                onClick={() => {
-                  const action = toast.action;
-                  dismissToast(toast.id);
-                  action?.onClick();
-                }}
+                className="toast-close"
+                aria-label="关闭通知"
+                onClick={() => dismissToast(toast.id)}
               >
-                {toast.action.label}
+                <X size={14} strokeWidth={1.8} aria-hidden="true" />
               </button>
-            ) : null}
+            </span>
           </div>
         ))}
       </div>
