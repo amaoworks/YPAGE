@@ -177,8 +177,8 @@ export function getDb(): DatabaseSync {
         seed(db);
       } else if (version === 4) {
         migrateDirectoryGroups(db);
-      } else if (version !== 5 && version !== 6 && version !== 7) {
-        throw new Error("Unsupported SQLite user_version. Use an empty database or version 4–7.");
+      } else if (version < 5 || version > 8) {
+        throw new Error("Unsupported SQLite user_version. Use an empty database or version 4–8.");
       }
       if (version < 6) {
         db.exec(portalAccessSchema);
@@ -194,6 +194,9 @@ export function getDb(): DatabaseSync {
           CREATE INDEX catalog_creates_expiry ON catalog_creates (expires);
           PRAGMA user_version = 7;
         `);
+      }
+      if (version < 8) {
+        db.exec("ALTER TABLE apps ADD COLUMN sso_login_url TEXT; PRAGMA user_version = 8;");
       }
     });
     connection.ypageDb = db;

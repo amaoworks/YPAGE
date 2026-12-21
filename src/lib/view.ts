@@ -1,3 +1,4 @@
+import type { App } from "@/lib/db/schema";
 import type { Probe, PortalUser, PublicOidc } from "@/lib/portal-types";
 
 export const slowProbeMs = 800;
@@ -104,6 +105,10 @@ export function suggestCallbackUrl(appUrl: string, preset: CallbackPreset = "cus
 export function appSsoLabel(app: { ssoEnabled: boolean; oidcClientId?: string | null; oidcVerifiedAt?: string | null }): string {
   if (app.oidcClientId) return app.oidcVerifiedAt ? "SSO 已验证" : "SSO 待验证";
   return app.ssoEnabled ? "SSO 待绑定" : "";
+}
+
+export function appLaunchUrl(app: Pick<App, "url" | "oidcClientId" | "ssoLoginUrl">): string {
+  return app.oidcClientId && app.ssoLoginUrl ? new URL(app.ssoLoginUrl).href : app.url;
 }
 
 function envValue(value: string): string {

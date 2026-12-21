@@ -1,7 +1,7 @@
 import type { App } from "@/lib/db/schema";
 import type { PortalGroup } from "@/lib/portal-types";
 import { toPinyinForms } from "@/lib/pinyin";
-import { appHost } from "@/lib/view";
+import { appHost, appLaunchUrl } from "@/lib/view";
 
 export type SearchHit = {
   appId: string;
@@ -10,6 +10,7 @@ export type SearchHit = {
   groupName: string;
   host: string;
   url: string;
+  launchUrl: string;
   iconType: App["iconType"];
   iconValue: string;
   ssoEnabled: boolean;
@@ -55,6 +56,7 @@ function buildIndex(groups: PortalGroup[]) {
         groupName: group.name,
         host,
         url: app.url,
+        launchUrl: appLaunchUrl(app),
         iconType: app.iconType,
         iconValue: app.iconValue,
         ssoEnabled: app.ssoEnabled,

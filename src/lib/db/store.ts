@@ -17,7 +17,8 @@ const groupColumns = `
   id, name, description, icon, sort_order AS sortOrder, created_at AS createdAt, updated_at AS updatedAt
 `;
 const appColumns = `
-  id, group_id AS groupId, name, aliases, description, url, icon_type AS iconType, icon_value AS iconValue,
+  id, group_id AS groupId, name, aliases, description, url, sso_login_url AS ssoLoginUrl,
+  icon_type AS iconType, icon_value AS iconValue,
   sso_enabled AS ssoEnabled, health_check_enabled AS healthCheckEnabled, health_check_url AS healthCheckUrl,
   open_in_new_tab AS openInNewTab, sort_order AS sortOrder, created_at AS createdAt, updated_at AS updatedAt,
   oidc_client_id AS oidcClientId, allowed_group_ids AS allowedGroupIds,
@@ -100,18 +101,18 @@ function writeGroup(group: Group): void {
 function writeApp(app: App): void {
   getDb().prepare(`
     INSERT INTO apps (
-      id, group_id, name, aliases, description, url, icon_type, icon_value, sso_enabled, health_check_enabled,
+      id, group_id, name, aliases, description, url, sso_login_url, icon_type, icon_value, sso_enabled, health_check_enabled,
       health_check_url, open_in_new_tab, sort_order, created_at, updated_at, oidc_client_id, allowed_group_ids
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       group_id = excluded.group_id, name = excluded.name, aliases = excluded.aliases, description = excluded.description,
-      url = excluded.url, icon_type = excluded.icon_type, icon_value = excluded.icon_value,
+      url = excluded.url, sso_login_url = excluded.sso_login_url, icon_type = excluded.icon_type, icon_value = excluded.icon_value,
       sso_enabled = excluded.sso_enabled, health_check_enabled = excluded.health_check_enabled,
       health_check_url = excluded.health_check_url, open_in_new_tab = excluded.open_in_new_tab,
       sort_order = excluded.sort_order, created_at = excluded.created_at, updated_at = excluded.updated_at,
       oidc_client_id = excluded.oidc_client_id, allowed_group_ids = excluded.allowed_group_ids
   `).run(
-    app.id, app.groupId, app.name, app.aliases ?? "", app.description, app.url, app.iconType, app.iconValue,
+    app.id, app.groupId, app.name, app.aliases ?? "", app.description, app.url, app.ssoLoginUrl ?? null, app.iconType, app.iconValue,
     Number(app.ssoEnabled), Number(app.healthCheckEnabled), app.healthCheckUrl, Number(app.openInNewTab),
     app.sortOrder, app.createdAt, app.updatedAt, app.oidcClientId ?? null, encodeGroupIds(app.allowedGroupIds),
   );
@@ -481,6 +482,7 @@ function planImport(mode: ImportMode, backup: Backup) {
     }
     return {
       ...app, aliases: app.aliases ?? current?.aliases ?? "", oidcClientId: clientId, allowedGroupIds: ids,
+      ssoLoginUrl: app.ssoLoginUrl === undefined ? current?.ssoLoginUrl : app.ssoLoginUrl,
       ssoEnabled: preserve ? current.ssoEnabled : app.ssoEnabled,
     };
   });

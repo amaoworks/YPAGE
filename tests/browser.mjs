@@ -170,6 +170,7 @@ await productionTest(async ({ context, baseURL, serviceURL }) => {
 
   await checkCredentials();
   await checkCatalog();
+  await checkSsoLaunch();
   await checkMember();
   assert.deepEqual(errors, []);
   console.log("Chromium regression suite passed");
@@ -222,6 +223,41 @@ await productionTest(async ({ context, baseURL, serviceURL }) => {
     await dialog.getByPlaceholder("https://app.example.com/api/auth/callback/ypass").waitFor();
     await button("取消").click();
     console.log("Credential redaction and callback presets passed");
+  }
+
+  async function checkSsoLaunch() {
+    const loginUrl = `${serviceURL}/sso/start?return=%2Fdocs`;
+    const loginEntry = dialog.getByLabel(/SSO 登录入口/);
+    const card = page.getByRole("link", { name: "SSO 登录 知识库", exact: true }).first();
+    await page.goto("/");
+    await button("编辑 知识库").click();
+    await loginEntry.fill(loginUrl);
+    await submit();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal((await snapshot()).apps.find((app) => app.id === library.id).ssoLoginUrl, loginUrl);
+    await page.reload();
+    assert.equal(await card.getAttribute("href"), loginUrl);
+
+    async function checkPopup(open) {
+      const [popup] = await Promise.all([page.waitForEvent("popup"), open()]);
+      await popup.waitForURL(loginUrl);
+      await popup.close();
+    }
+    await checkPopup(() => card.click());
+    const shortcut = await card.locator("..").locator("kbd").textContent();
+    await checkPopup(() => page.keyboard.press(shortcut));
+    await page.keyboard.press("Control+k");
+    const search = dialog.getByRole("combobox");
+    await search.fill("知识库");
+    await checkPopup(() => search.press("Enter"));
+
+    await button("编辑 知识库").click();
+    assert.equal(await loginEntry.inputValue(), loginUrl);
+    await loginEntry.clear();
+    await submit();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(await page.getByRole("link", { name: "打开 知识库", exact: true }).first().getAttribute("href"), library.url);
+    console.log("SSO launch from cards, shortcuts and search, persistence and fallback passed");
   }
 
   async function checkCatalog() {

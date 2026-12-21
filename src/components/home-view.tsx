@@ -13,6 +13,7 @@ import { selectQuickApps } from "@/lib/client/usage";
 import {
   accentClass,
   appHost,
+  appLaunchUrl,
   appSsoLabel,
   displayName,
   formatGroupIcon,
@@ -140,7 +141,7 @@ export function HomeView({ initialDensity = "comfort" }: { initialDensity?: View
         if (!chosen) return;
         event.preventDefault();
         trackVisit(chosen.id);
-        openTarget(chosen.url, chosen.openInNewTab);
+        openTarget(appLaunchUrl(chosen), chosen.openInNewTab);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -522,6 +523,8 @@ function AppCell({
   const label = probeLabel(probe);
   const sso = appSsoLabel(app);
   const ssoTitle = app.oidcVerifiedAt ? "绑定的客户端已成功用授权码换取令牌" : undefined;
+  const launchUrl = appLaunchUrl(app);
+  const openLabel = launchUrl === app.url ? "打开" : "SSO 登录";
   const iconSize = compact ? (pictorial ? 22 : 19) : (pictorial ? 30 : 25);
 
   return (
@@ -529,10 +532,10 @@ function AppCell({
       <div className="bento-card">
         <a
           className="bento-card-link"
-          href={app.url}
+          href={launchUrl}
           target={app.openInNewTab ? "_blank" : undefined}
           rel={app.openInNewTab ? "noopener noreferrer" : undefined}
-          aria-label={`打开 ${app.name}`}
+          aria-label={`${openLabel} ${app.name}`}
           onClick={onVisit}
         />
         {compact ? (
@@ -586,7 +589,7 @@ function AppCell({
                   ) : <span className="badge-pass" title={ssoTitle}>{sso}</span>
                 ) : null}
                 <span className="arrow" aria-hidden="true">
-                  打开{app.openInNewTab ? <ArrowUpRight size={15} /> : <ArrowRight size={15} />}
+                  {openLabel}{app.openInNewTab ? <ArrowUpRight size={15} /> : <ArrowRight size={15} />}
                 </span>
               </span>
             </div>

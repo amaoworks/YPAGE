@@ -17,7 +17,7 @@ pnpm test:browser
 
 > 如果增删了依赖，先运行 `pnpm install` 更新 `pnpm-lock.yaml`，再执行上述校验。
 
-[Checks](../.github/workflows/checks.yml) 对 PR 和 main 推送运行以上校验，独立于镜像发布。发布前按[运维指南](operations.md)演练旧库升级和回滚，记录镜像摘要、数据库版本、权限默认值和接口变化。本分支将支持的旧库迁移到 7，旧镜像回滚需配套旧备份。
+[Checks](../.github/workflows/checks.yml) 对 PR 和 main 推送运行以上校验，独立于镜像发布。发布前按[运维指南](operations.md)演练旧库升级和回滚，记录镜像摘要、数据库版本、权限默认值和接口变化。本分支将支持的旧库迁移到 8，旧镜像回滚需配套旧备份。
 
 ## 2. 提交并推送 Tag
 

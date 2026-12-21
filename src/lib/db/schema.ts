@@ -31,6 +31,7 @@ const appFields = z.strictObject({
   name: label,
   description,
   url: webUrl,
+  ssoLoginUrl: webUrl.nullable().optional(),
   iconType: z.enum(["favicon", "lucide", "image", "emoji"]),
   iconValue: z.string().trim().max(2048),
   ssoEnabled: z.boolean(),

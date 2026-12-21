@@ -58,7 +58,7 @@ export default function CommandPalette({ groups, onClose }: { groups: PortalData
 
   function choose(hit: SearchHit) {
     trackVisit(hit.appId);
-    openTarget(hit.url, hit.openInNewTab);
+    openTarget(hit.launchUrl, hit.openInNewTab);
     onClose();
   }
 

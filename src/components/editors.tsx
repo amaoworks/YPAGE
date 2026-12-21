@@ -188,6 +188,7 @@ export function AppEditor({
     iconType: (app?.iconType ?? "favicon") as App["iconType"],
     iconValue: app?.iconValue ?? "",
     oidcSelection: app?.oidcClientId ?? (app?.ssoEnabled ? "legacy" : ""),
+    ssoLoginUrl: app?.ssoLoginUrl ?? "",
     callback: "",
     preset: "custom" as CallbackPreset,
     allowedGroupIds: app?.allowedGroupIds ?? null,
@@ -204,6 +205,7 @@ export function AppEditor({
   const [debouncedIconValue, setDebouncedIconValue] = useState(draft.iconValue);
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  const showSsoLoginUrl = Boolean(options && draft.oidcSelection && draft.oidcSelection !== "legacy");
 
   const healthField = useRef<HTMLInputElement>(null);
   const metaRequest = useRef<AbortController | null>(null);
@@ -319,6 +321,10 @@ export function AppEditor({
     const selection = draft.oidcSelection;
     const callback = draft.callback.trim() || suggestCallbackUrl(draft.url.trim(), draft.preset);
     if (selection === "new" && !isHttpUrl(callback)) return setError("回调地址需要是 HTTP 或 HTTPS URL");
+    const ssoLoginUrl = draft.ssoLoginUrl.trim();
+    if (showSsoLoginUrl && ssoLoginUrl && !isHttpUrl(ssoLoginUrl)) {
+      return setError("SSO 登录入口需要是不带账号密码的 HTTP 或 HTTPS URL");
+    }
     const changedClient = selection !== initial.oidcSelection;
     const payload = {
       groupId: draft.groupId,
@@ -333,6 +339,7 @@ export function AppEditor({
       openInNewTab: draft.openInNewTab,
       ...(options && {
         allowedGroupIds: draft.allowedGroupIds,
+        ...(showSsoLoginUrl && ssoLoginUrl !== initial.ssoLoginUrl ? { ssoLoginUrl: ssoLoginUrl || null } : {}),
         ...(selection === "new" ? {
           newOidcClient: {
             name: draft.name.trim(),
@@ -573,6 +580,18 @@ export function AppEditor({
                     />
                   </Field>
                 </>
+              ) : null}
+              {showSsoLoginUrl ? (
+                <Field label="SSO 登录入口（可选）" hint={`填写目标网站发起 ${data.oidc.brandName} 登录的地址。留空时打开项目网址。`}>
+                  <input
+                    value={draft.ssoLoginUrl}
+                    maxLength={2048}
+                    inputMode="url"
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => update("ssoLoginUrl", event.target.value)}
+                  />
+                </Field>
               ) : null}
               {app?.oidcClientId && draft.oidcSelection === app.oidcClientId ? (
                 <div className="section-actions">

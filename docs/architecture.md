@@ -31,7 +31,7 @@ YPAGE 在一个容器里运行 Next.js Standalone 和内置的 YPASS。SQLite �
 
 ## 3. SQLite 数据模型 (`src/lib/db/index.ts`)
 
-数据文件默认挂载于 `/app/data/ypage.db`，开启 WAL 模式与外键约束，当前版本为 `PRAGMA user_version = 7`。接受空库和版本 4、5、6、7，完整备份和升级前演练见[运维指南](operations.md)。
+数据文件默认挂载于 `/app/data/ypage.db`，开启 WAL 模式与外键约束，当前版本为 `PRAGMA user_version = 8`。接受空库和版本 4–8，完整备份和升级前演练见[运维指南](operations.md)。
 
 - `catalog_version` 记录成功导入的次数，`catalog_creates` 按账号和请求键记录 24 小时内的创建结果 ID。
 - `groups`：导航分组（`id`, `name`, `description`, `icon`, `sort_order`, `created_at`, `updated_at`）

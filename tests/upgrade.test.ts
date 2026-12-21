@@ -40,18 +40,26 @@ test("a stopped v6 data directory upgrades on a copy without losing users, ACLs,
     const secret = readClientSecret(clientId);
     const keys = loadSigningKeys();
     // Construct a version 6 fixture by omitting only the new schema elements.
-    getDb().exec("DROP TABLE catalog_version; DROP TABLE catalog_creates; ALTER TABLE apps DROP COLUMN aliases; PRAGMA user_version=6;");
+    getDb().exec(`
+      DROP TABLE catalog_version;
+      DROP TABLE catalog_creates;
+      ALTER TABLE apps DROP COLUMN aliases;
+      ALTER TABLE apps DROP COLUMN sso_login_url;
+      PRAGMA user_version = 6;
+    `);
     close();
     cpSync(original, restored, { recursive: true });
     process.env.YPAGE_DB_PATH = join(restored, "ypage.db");
-    assert.equal(getDb().prepare("PRAGMA user_version").get()?.user_version, 7);
+    assert.equal(getDb().prepare("PRAGMA user_version").get()?.user_version, 8);
     assert.equal(getDb().prepare("PRAGMA integrity_check").get()?.integrity_check, "ok");
     assert.ok(await directory.authenticate("owner", password));
     const member = await directory.authenticate("member", password);
     assert.ok(member);
     assert.deepEqual(directory.accountGroups(member), ["Team"]);
     assert.equal(clientAllowsAccount(clientId, member), true);
-    assert.equal(readDashboard(member).groups[0].apps[0].oidcClientId, clientId);
+    const restoredApp = readDashboard(member).groups[0].apps[0];
+    assert.equal(restoredApp.oidcClientId, clientId);
+    assert.equal(restoredApp.ssoLoginUrl, null);
     assert.equal(readDashboard(member).generation, 0);
     assert.ok(readClientSecret(clientId) === secret);
     assert.ok(JSON.stringify(loadSigningKeys()) === JSON.stringify(keys));

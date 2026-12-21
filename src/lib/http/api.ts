@@ -90,10 +90,11 @@ export function requirePortalAccess<Args extends unknown[]>(
 
 export function assertAppConnectionOwner(
   user: User,
-  input: { oidcClientId?: string | null; allowedGroupIds?: string[] | null; newOidcClient?: unknown },
+  input: { oidcClientId?: string | null; ssoLoginUrl?: string | null; allowedGroupIds?: string[] | null; newOidcClient?: unknown },
 ) {
-  const changesAccess = input.oidcClientId !== undefined || input.allowedGroupIds !== undefined || input.newOidcClient !== undefined;
-  if (changesAccess && !isDirectoryOwner(user)) {
+  const changesConnection = input.oidcClientId !== undefined || input.ssoLoginUrl !== undefined ||
+    input.allowedGroupIds !== undefined || input.newOidcClient !== undefined;
+  if (changesConnection && !isDirectoryOwner(user)) {
     throw new ApiError(403, "forbidden", "只有初始化管理员可以配置单点登录和应用访问范围");
   }
 }

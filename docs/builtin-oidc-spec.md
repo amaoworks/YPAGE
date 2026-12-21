@@ -22,7 +22,7 @@ flowchart LR
 
 ## 3. 数据模型（SQLite）
 
-定义于 [src/lib/db/index.ts](../src/lib/db/index.ts)，所有认证与业务数据共用一个 SQLite 文件（WAL 模式、`PRAGMA user_version = 7`）：
+定义于 [src/lib/db/index.ts](../src/lib/db/index.ts)，所有认证与业务数据共用一个 SQLite 文件（WAL 模式、`PRAGMA user_version = 8`）：
 
 | 表 | 关键字段与用途 |
 |---|---|
